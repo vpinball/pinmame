@@ -307,6 +307,7 @@ BOOL alt_sound_init(CmdData* cmds_out)
 	processor->setSkipCount(ini_proc.getSkipCount());
 	processor->useLoopPoints(ini_proc.usingLoopPoints());
 	new_sound_commands = ini_proc.newSoundCommands();
+	processor->stackDucking(ini_proc.stackDucking());
 
 	// perform processor initialization (load samples, etc)
 	processor->init();
