@@ -57,6 +57,8 @@ static ATTR_FORCE_INLINE unsigned population_count_32(u32 val)
 {
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__POPCNT__) || defined(__aarch64__))
 	return unsigned(__builtin_popcount(val));
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+	return unsigned(_CountOneBits(val));
 #else // POPCNT is not in the SSE2 baseline these builds target (as popcount16 in src/cpu/arm7/arm7core.c)
 	val -= (val >> 1) & 0x55555555u;
 	val = (val & 0x33333333u) + ((val >> 2) & 0x33333333u);

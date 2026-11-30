@@ -39,7 +39,7 @@
   #include <xmmintrin.h>
   #include <emmintrin.h>
  #else // Arm Neon
-  #include "../sse2neon.h"
+  #include "../../ext/sse2neon.h"
  #endif
 #endif
 
