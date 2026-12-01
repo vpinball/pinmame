@@ -1405,6 +1405,14 @@ static struct {
     int     logOpened;    /* ACE1 seen, the protocol is open */
     int     logParams;    /* parameter words still to come for the current request */
     int     logSkip;      /* the word comes from the sound commander, see dcs_data_w */
+    /*-- sound off: no DSP runs, the host words are answered by p2koff_data_w --*/
+    int     off;
+    UINT16  offReply[P2K_CMD_QUEUE_SIZE];
+    int     offIn, offOut;
+    int     offTrack;     /* the track of the request being sent, -1 if none */
+    int     offShown;     /* the replies before this one can be read, the rest are still being worked out */
+    int     offBusy;      /* a test is running, its replies are held until offTimer */
+    mame_timer *offTimer;
   } p2k;
 } dcslocals;
 
@@ -1563,6 +1571,9 @@ MACHINE_DRIVER_END
 / the boot reply after a reset, and what the sound ROM's tracks send
 / back right away (opcode 04), like the 03E7 version query.
 / The track catalog layout is the one documented by mjrgh's DCSExplorer.
+/ Pinball 2000 has the same catalog, at 0x10000 of its 16 bit sound
+/ ROM, and talks to the board through its own host side: see
+/ p2koff_data_w for what its boot handshake gets back.
 /-----------------------------------------------------------------*/
 #define DCSOFF_QUEUE 16
 static struct {
@@ -1570,7 +1581,8 @@ static struct {
   UINT32  romLen;
   UINT32  index;         /* track index, 0 if no catalog was found */
   UINT16  tracks;
-  int     enabled;       /* not on Pinball 2000, its host side talks to the board directly */
+  int     enabled;       /* the 8 bit host side; not on Pinball 2000, whose host side is dcs_p2k_data_w */
+  int     p2k;           /* Pinball 2000: the ROM is 16 bit words, the replies go through p2koff_reply */
   int     dcs95;
   int     cmd;           /* first byte of a command, -1 if none */
   int     replyAvail, sending;
@@ -1582,7 +1594,7 @@ static struct {
 static UINT32 dcsoff_rd(UINT32 o, int n) {
   UINT32 v = 0;
   for (; n > 0; n--, o++)
-    v = (v << 8) | (o < dcsoff.romLen ? dcsoff.rom[o] : 0xff);
+    v = (v << 8) | (o >= dcsoff.romLen ? 0xff : !dcsoff.p2k ? dcsoff.rom[o] : (((const UINT16 *)dcsoff.rom)[o >> 1] >> ((o & 1) ? 0 : 8)) & 0xff);
   return v;
 }
 
@@ -1597,7 +1609,23 @@ static void dcsoff_send(int param) {
   timer_adjust(dcsoff.sendTimer, dcsoff.sending ? TIME_IN_MSEC(8) : TIME_NEVER, 0, 0);
 }
 
+/* Pinball 2000 replies: the board's DSP does not wait for the host to read one before the next */
+static void p2koff_show(int param) {
+  dcslocals.p2k.offBusy = FALSE;
+  dcslocals.p2k.offShown = dcslocals.p2k.offIn;
+  dcslocals.p2k.outputFull = (dcslocals.p2k.offOut != dcslocals.p2k.offShown);
+}
+
+static void p2koff_reply(UINT16 data) {
+  const int next = (dcslocals.p2k.offIn + 1) & P2K_CMD_QUEUE_MASK;
+  if (next == dcslocals.p2k.offOut) return;
+  dcslocals.p2k.offReply[dcslocals.p2k.offIn] = data;
+  dcslocals.p2k.offIn = next;
+  if (!dcslocals.p2k.offBusy) p2koff_show(0);
+}
+
 static void dcsoff_queue(UINT8 data) {
+  if (dcsoff.p2k) { p2koff_reply(0x0100); p2koff_reply(data); return; } /* 0100: a byte from a track follows */
   if ((dcsoff.qIn + 1) % DCSOFF_QUEUE == dcsoff.qOut) return;
   dcsoff.queue[dcsoff.qIn] = data;
   dcsoff.qIn = (dcsoff.qIn + 1) % DCSOFF_QUEUE;
@@ -1652,26 +1680,36 @@ static void dcsoff_track(UINT16 cmd) {
 }
 
 static void dcsoff_init(struct sndbrdData *brdData) {
-  static const UINT32 catalogs[] = { 0x3000, 0x4000, 0x6000 };
-  int ii;
+  static const UINT32 catalogs[] = { 0x3000, 0x4000, 0x6000 }, p2kCatalogs[] = { 0x10000 };
+  const UINT32 *cat;
+  int ii, n;
 
   memset(&dcsoff, 0, sizeof(dcsoff));
-  dcsoff.enabled = (brdData->subType != DCS_SUBTYPE_P2K);
-  if (!dcsoff.enabled) { /* Pinball 2000 still takes (and logs) its host words (dcs_p2k_data_w), without dcs_init */
-    memset(&dcslocals.p2k, 0, sizeof(dcslocals.p2k));
-    return;
-  }
+  dcsoff.p2k = (brdData->subType == DCS_SUBTYPE_P2K);
+  dcsoff.enabled = !dcsoff.p2k;
   dcsoff.dcs95 = (brdData->subType == (SNDBRD_DCS95 & 0xff));
   dcsoff.rom = brdData->romRegion;
   dcsoff.romLen = (UINT32)memory_region_length(DCS_ROMREGION);
-  for (ii = 0; ii < (int)(sizeof(catalogs) / sizeof(catalogs[0])); ii++) {
-    const UINT32 o = catalogs[ii], size = dcsoff_rd(o, 2) * 0x1000;
+  if (dcsoff.p2k) { /* its host side (dcs_p2k_data_w) answers the game, see p2koff_data_w */
+    memset(&dcslocals, 0, sizeof(dcslocals));
+    dcslocals.brdData = *brdData;
+    dcslocals.p2k.off = TRUE;
+    dcslocals.p2k.offTrack = -1;
+    dcslocals.p2k.offTimer = timer_alloc(p2koff_show);
+    cat = p2kCatalogs; n = sizeof(p2kCatalogs) / sizeof(p2kCatalogs[0]);
+  }
+  else {
+    cat = catalogs; n = sizeof(catalogs) / sizeof(catalogs[0]);
+  }
+  for (ii = 0; ii < n; ii++) {
+    const UINT32 o = cat[ii], size = dcsoff_rd(o, 2) * 0x1000;
     if ((dcsoff_rd(o + 2, 1) == 0) && (dcsoff_rd(o + 4, 2) == 0) && (size >= 0x80000) && (size <= 0x100000) && (size <= dcsoff.romLen)) {
       dcsoff.index = dcsoff_rd(o + 0x40, 3);
       dcsoff.tracks = (UINT16)dcsoff_rd(o + 0x46, 2);
       break;
     }
   }
+  if (dcsoff.p2k) return;
   dcsoff.bootTimer = timer_alloc(dcsoff_boot);
   dcsoff.sendTimer = timer_alloc(dcsoff_send);
   dcsoff_reset();
@@ -2484,6 +2522,74 @@ static void p2k_logRequest(UINT16 data) {
   snd_cmd_log(dcslocals.brdData.boardNo, data);
 }
 
+/* Sound off: dcs_init never ran and no DSP takes the words, so they are answered here and the board
+   always reads as ready for the next one. Until ACE1 the board's boot code answers every word with a
+   status (CC01, CC09 and CC04 for the three words the games test it with, EE07 for any other) and
+   000A once it is ready again, and ACE1 with 0100 000C. After it, a request (track, volume, channel)
+   starts the track of that number, and the ROM's catalog says what the track replies once the
+   request is complete (the 03E7 version query) */
+static void p2koff_data_w(UINT16 data) {
+  int request, opened, last, block = TRUE;
+  double busy;
+
+  if (dcslocals.p2k.logSkip) return; /* a word from the sound commander, nothing answers it */
+  /* The boot block that follows 000E (see p2k_preprocess_write) gets no answer, and the 000E that
+     repeats its header closes it. The prototypes send their sounds while they send it, and the first
+     of those words cuts the block short: what is left of it are words for the board, and its closing
+     000E opens no block (state 3) */
+  if (dcslocals.p2k.xferState == 1) {
+    if ((data & 0xff00) == 0) {
+      if (--dcslocals.p2k.xferWordsLeft == 0) dcslocals.p2k.xferState = 2;
+      return;
+    }
+    dcslocals.p2k.xferState = 3;
+  }
+  else if (dcslocals.p2k.xferState == 2) {
+    if (data == 0x000e) dcslocals.p2k.xferState = 0;
+    return;
+  }
+  else if ((dcslocals.p2k.xferState == 3) && (data == 0x000e)) {
+    dcslocals.p2k.xferState = 0;
+    block = FALSE;
+  }
+  request = dcslocals.p2k.logOpened && (dcslocals.p2k.logParams == 0) && ((data & 0xff00) != 0x5500);
+  opened = dcslocals.p2k.logOpened;
+  p2k_logRequest(data); /* also opens the protocol on ACE1 */
+  if (!opened) {
+    /* as long as the board's tests take with the sound on: the game times its boot by them, its five
+       boot beeps (track 03D8) only go out if the board is up already */
+    busy = (data == 0x001b) ? 3.54 : (data == 0x00aa) ? 2.30 : (data == 0x003a) ? 0.038 : 0.0;
+    if (busy > 0.0) { dcslocals.p2k.offBusy = TRUE; timer_adjust(dcslocals.p2k.offTimer, busy, 0, 0); }
+    /* 000A says the board waits for the next word, so it only follows the last of the words sent */
+    last = (dcslocals.p2k.offIn - 1) & P2K_CMD_QUEUE_MASK;
+    if ((dcslocals.p2k.offIn != dcslocals.p2k.offOut) && (dcslocals.p2k.offReply[last] == 0x000a)) {
+      if (dcslocals.p2k.offShown == dcslocals.p2k.offIn) dcslocals.p2k.offShown = last;
+      dcslocals.p2k.offIn = last;
+      dcslocals.p2k.outputFull = (dcslocals.p2k.offOut != dcslocals.p2k.offShown);
+    }
+    if (data == 0xace1) { p2koff_reply(0x0100); p2koff_reply(0x000c); return; }
+    if ((data == 0x000e) && block) { dcslocals.p2k.xferState = 1; dcslocals.p2k.xferWordsLeft = (0x000e + 1) * 8 * 3; }
+    p2koff_reply(data == 0x003a ? 0xcc01 : data == 0x001b ? 0xcc09 : data == 0x00aa ? 0xcc04 : 0xee07);
+    p2koff_reply(0x000a);
+  }
+  else if (request)
+    dcslocals.p2k.offTrack = data;
+  else if ((dcslocals.p2k.logParams == 0) && (dcslocals.p2k.offTrack >= 0)) { /* the request is complete */
+    dcsoff_track((UINT16)dcslocals.p2k.offTrack);
+    dcslocals.p2k.offTrack = -1;
+  }
+}
+
+static UINT16 p2koff_data_r(void) {
+  if (dcslocals.p2k.offOut != dcslocals.p2k.offShown) {
+    dcslocals.p2k.outputData = dcslocals.p2k.offReply[dcslocals.p2k.offOut];
+    dcslocals.p2k.offOut = (dcslocals.p2k.offOut + 1) & P2K_CMD_QUEUE_MASK;
+  }
+  P2KTRACE(("P2K host read  reply %04x  (off)\n", dcslocals.p2k.outputData));
+  dcslocals.p2k.outputFull = (dcslocals.p2k.offOut != dcslocals.p2k.offShown);
+  return dcslocals.p2k.outputData;
+}
+
 void dcs_p2k_data_w(UINT16 data) {
   DBGLOG(("P2K data_w: %04x\n", data));
   if (dcslocals.p2k.xferState == 0) P2KTRACE(("P2K host write cmd   %04x\n", data));
@@ -2498,6 +2604,7 @@ void dcs_p2k_data_w(UINT16 data) {
     else if (armed) p2k_dumpPgm2(data, "P2K_DSPDUMPCMD");
   }
 #endif
+  if (dcslocals.p2k.off) { p2koff_data_w(data); return; }
   if (p2k_preprocess_write(data)) return; /* consumed by the boot-block HLE */
   if (dcslocals.p2k.xferState == 0 && !dcslocals.p2k.logSkip) p2k_logRequest(data);
   dcslocals.p2k.state = 0;                /* command sent */
@@ -2506,6 +2613,7 @@ void dcs_p2k_data_w(UINT16 data) {
 }
 
 UINT16 dcs_p2k_data_r(void) {
+  if (dcslocals.p2k.off) return p2koff_data_r();
   P2KTRACE(("P2K host read  reply %04x  (full=%d)\n", dcslocals.p2k.outputData, dcslocals.p2k.outputFull));
   dcslocals.replyAvail = FALSE;
   dcslocals.p2k.outputFull = FALSE;

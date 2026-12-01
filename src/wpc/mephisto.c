@@ -1645,7 +1645,10 @@ MACHINE_DRIVER_START(mephisto)
   MDRV_CPU_ADD_TAG("scpu", I8051, 12000000)
   MDRV_CPU_MEMORY(mephisto_readsnd, mephisto_writesnd)
   MDRV_CPU_PORTS(cirsa_readsndport, cirsa_writesndport)
-  MDRV_CPU_FLAGS(CPU_AUDIO_CPU)
+  /* No CPU_AUDIO_CPU: the 8051 has to run with the sound off too. The main board polls it over the
+     serial link (a status request about every 40 ms, see cirsa_txd_out) and waits for its A5 at boot,
+     so a suspended 8051 leaves Mephisto at its boot screen. With no sample rate the AY, DAC and OPL2
+     are still created and their streams drop what it writes */
   MDRV_SOUND_ADD(AY8910, cirsa_ay8910Int)
   MDRV_SOUND_ADD(DAC, cirsa_dacInt)
 MACHINE_DRIVER_END
