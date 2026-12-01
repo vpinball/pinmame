@@ -828,8 +828,11 @@ void *memory_get_write_ptr(int cpunum, offs_t offset)
 	if (entry >= SUBTABLE_BASE)
 		entry = memport->write.table[LEVEL2_INDEX(entry, offset, memport->abits, minbits)];
 
-	/* 8-bit case: RAM/ROM/RAMROM */
-	if (entry > STATIC_RAM || (minbits == 0 && entry != STATIC_RAM))
+	/* 8-bit case: RAM, and banks still written by their stock handler (see memory_get_read_ptr) */
+	if (entry > STATIC_RAM)
+		return NULL;
+	if (minbits == 0 && entry != STATIC_RAM &&
+		!(entry >= STATIC_BANK1 && entry <= STATIC_BANKMAX && handlist[entry].handler == (genf *)wmemhandler8s[entry]))
 		return NULL;
 	offset -= handlist[entry].offset;
 	/* cpu_bankbase[STATIC_RAM] is rewritten to the active CPU's base on every
@@ -1839,7 +1842,7 @@ data8_t name(offs_t address)															\
 	MEMREADSTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);			\
 	entry = lookup[LEVEL1_INDEX(address,abits,0)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,0)];							\
@@ -1865,7 +1868,7 @@ data8_t name(offs_t address)															\
 	MEMREADSTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);			\
 	entry = lookup[LEVEL1_INDEX(address,abits,1)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,1)];							\
@@ -1892,7 +1895,7 @@ data8_t name(offs_t address)															\
 	MEMREADSTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);			\
 	entry = lookup[LEVEL1_INDEX(address,abits,1)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,1)];							\
@@ -1919,7 +1922,7 @@ data8_t name(offs_t address)															\
 	MEMREADSTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);			\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
@@ -1946,7 +1949,7 @@ data8_t name(offs_t address)															\
 	MEMREADSTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,0,0);			\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
@@ -2096,7 +2099,7 @@ void name(offs_t address, data8_t data)													\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);		\
 	entry = lookup[LEVEL1_INDEX(address,abits,0)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,0)];							\
@@ -2121,7 +2124,7 @@ void name(offs_t address, data8_t data)													\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);		\
 	entry = lookup[LEVEL1_INDEX(address,abits,1)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,1)];							\
@@ -2147,7 +2150,7 @@ void name(offs_t address, data8_t data)													\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);		\
 	entry = lookup[LEVEL1_INDEX(address,abits,1)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,1)];							\
@@ -2173,7 +2176,7 @@ void name(offs_t address, data8_t data)													\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);		\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
@@ -2199,7 +2202,7 @@ void name(offs_t address, data8_t data)													\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);				\
+	address &= mask;bpr_memref(address,1);remote_debug_memref(address,1,1,data);		\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
@@ -2231,7 +2234,7 @@ void name(offs_t address, data16_t data)												\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask & ~1;bpr_memref(address,2);remote_debug_memref(address,2,1,data);		\
+	address &= mask & ~1;bpr_memref(address,2);remote_debug_memref(address,2,1,data);	\
 	entry = lookup[LEVEL1_INDEX(address,abits,1)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,1)];							\
@@ -2256,7 +2259,7 @@ void name(offs_t address, data16_t data)												\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask & ~1;bpr_memref(address,2);remote_debug_memref(address,2,1,data);		\
+	address &= mask & ~1;bpr_memref(address,2);remote_debug_memref(address,2,1,data);	\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
@@ -2282,7 +2285,7 @@ void name(offs_t address, data16_t data)												\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask & ~1;bpr_memref(address,2);remote_debug_memref(address,2,1,data);		\
+	address &= mask & ~1;bpr_memref(address,2);remote_debug_memref(address,2,1,data);	\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
@@ -2314,7 +2317,7 @@ void name(offs_t address, data32_t data)												\
 	MEMWRITESTART																		\
 																						\
 	/* perform lookup */																\
-	address &= mask & ~3;bpr_memref(address,4);remote_debug_memref(address,4,1,data);		\
+	address &= mask & ~3;bpr_memref(address,4);remote_debug_memref(address,4,1,data);	\
 	entry = lookup[LEVEL1_INDEX(address,abits,2)];										\
 	if (entry >= SUBTABLE_BASE)															\
 		entry = lookup[LEVEL2_INDEX(entry,address,abits,2)];							\
