@@ -435,6 +435,10 @@ INLINE int adsp2100_generate_irq(int which)
 	/* vector to location & stop idling */
 	adsp2100.pc = which;
 	adsp2100.idle = 0;
+#ifdef WPCDCSSPEEDUP
+	/* the decoder-entry match is void now: the next opcode is the handler's, not the decoder's */
+	adsp2100.xcount = 0;
+#endif
 
 	/* mask other interrupts based on the nesting bit */
 	if (adsp2100.icntl & 0x10) adsp2100.imask &= ~((2 << which) - 1);
@@ -460,6 +464,10 @@ INLINE int adsp2101_generate_irq(int which, int indx)
 	/* vector to location & stop idling */
 	adsp2100.pc = 0x04 + indx * 4;
 	adsp2100.idle = 0;
+#ifdef WPCDCSSPEEDUP
+	/* the decoder-entry match is void now: the next opcode is the handler's, not the decoder's (issue #847) */
+	adsp2100.xcount = 0;
+#endif
 
 	/* mask other interrupts based on the nesting bit */
 	if (adsp2100.icntl & 0x10) adsp2100.imask &= ~(0x3f >> indx);
