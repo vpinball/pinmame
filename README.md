@@ -5,8 +5,8 @@
 ## What is it?
 
 PinMAME emulates the hardware found in almost every solid state pinball machine created from
-the earliest days of CPU-controlled machines (mid 1970's) through 2014 / 2017 (Stern SAM / PinHeck),
-with around 770 emulated unique Pinball machines and many more clones/revisions (overall more than 2700 sets).
+the earliest days of CPU-controlled machines (mid 1970's) through 2014 / 2017 / 2020 (Stern SAM / PinHeck / Stern SPIKE 1),
+with around 820 emulated unique Pinball machines and many more clones/revisions (overall almost 3000 sets).
 In addition to official revisions, PinMAME also allows for homebrew modifications, similar in spirit to HBMAME
 (these are all marked as 'MOD' in the naming).
 It is available in various forms:
@@ -25,8 +25,8 @@ Currently, the following pinball hardware is emulated:
 Williams/Bally WPC, Williams/Bally System 11, Williams System 9, Williams System 7,
 Williams System 6, Williams System 4, Williams System 3, Pinball 2000,
 Data East AlphaNumeric System, Data East 128x16 DMD, Data East 128x32 DMD,
-Data East/Sega 192x64 DMD, Sega/Stern Whitestar System, Stern S.A.M., Stern MPU-100, Stern MPU-200,
-Bally MPU-17 & MPU-35, Bally Video/Pinball, Bally 6803,
+Data East/Sega 192x64 DMD, Sega/Stern Whitestar System, Stern S.A.M., Stern SPIKE 1, Stern MPU-100, Stern MPU-200,
+Bally MPU-17 & MPU-35, Bally Video/Pinball, Bally 6803, Elbos,
 Gottlieb System 1, 80, 80a, 80b, System 3, Hankin, Gameplan MPU-1 & MPU-2, Atari,
 Zaccaria, Taito of Brazil, Midway, Capcom, Alvin G. and Co., Technoplay, Mr.Game, Spinball,
 Nuova Bell, Inder, Juegos Populares, LTD, Peyper, Sonic, Allied Leisure, Fascination, Int.,
@@ -55,6 +55,24 @@ to drive (at least) real WPC machines with PinMAME/P-ROC, [PPUC](https://github.
 PinMAME and special hardware, see http://www.lisy80.com & http://www.lisy.dev, also README.lisy)
 platforms (see PROC and LISY_X defines in makefile.unix).
 
+## Downloads
+
+Builds are available on the [Releases](https://github.com/vpinball/pinmame/releases) page (and as artifacts of each CI run).
+The archives are named `<name>-<version>-<platform>`:
+
+- `VPinMAME` - the COM library used by Visual Pinball (`VPinMAME.dll` + `Setup.exe` for x86, `VPinMAME64.dll` + `Setup64.exe` for x64). Take the one matching your Visual Pinball build (32 or 64 bit), but both variants can coexist. Run `Setup(64).exe`, press `Install` and then setup the defaults/paths
+- `PinMAME` - the standalone command line emulator for Windows (mainly useful for development)
+- `PinMAME32` - the standalone emulator for Windows with a graphical UI (mainly useful for development)
+- `libpinmame` - the library (shared and static) for Windows (incl. MinGW and ARM64), Linux (x64/aarch64), macOS, iOS/tvOS and Android (already included in the Visual Pinball X 10.8.1+ download)
+- `xpinmame` - the standalone emulator for Linux and macOS (X11) (mainly useful for development)
+- `sdl3pinmame` - the standalone emulator for Linux and macOS using SDL3 (CI artifacts only) (mainly useful for development)
+
+Variants:
+
+- `win-x86` / `win-x64` - 32 bit / 64 bit Windows
+- `-sc` - additionally includes the sets for the colorized Stern S.A.M. ROMs (Legacy-colored MODs). Only needed if you use these ROMs
+- `-md` (PinMAME32 only) - built with the MAME debugger enabled (mainly useful for development)
+
 ## What does it do?
 
 Before you start to add the ROMs from your favorite pinball machine please note:
@@ -66,7 +84,7 @@ and listen to/record the pinball game sounds with the pure PinMAME package itsel
 
 ## Games supported (incomplete)
 
-See [SUPPORTED_MACHINES.md](SUPPORTED_MACHINES.md) for a more complete, machine-by-machine list.
+See [SUPPORTED_MACHINES.md](SUPPORTED_MACHINES.md) for a more complete, machine-by-machine list (limited though to entries that can be found on Open Pinball Database).
 
 - *Midway Pinball 2000* - All games from Revenge From Mars (1999) to Star Wars Episode I (1999)
 - *Williams/Bally WPC* - All games from Dr. Dude (1990) to Cactus Canyon (1998)
@@ -83,6 +101,7 @@ See [SUPPORTED_MACHINES.md](SUPPORTED_MACHINES.md) for a more complete, machine-
 - *Sega 256x64 DMD* - Flipper Football (1996)
 - *Sega/Stern Whitestar* - All games from Apollo 13 (1995) to Nascar (2005)
 - *Stern S.A.M.* - All games from World Poker Tour (2006) to Walking Dead (2014)
+- *Stern SPIKE 1* - All games from Transformers The Pin (2012) to Heavy Metal (2020)
 - *Stern MPU-100* - All games from Stingray (1977) to Magic (1979)
 - *Stern MPU-200* - All games from Meteor (1979) to Lazer Lord (1984)
 - *Bally MPU-17* - All games from Freedom (1977) to Black Jack (1978)
@@ -95,7 +114,7 @@ See [SUPPORTED_MACHINES.md](SUPPORTED_MACHINES.md) for a more complete, machine-
 - *Gottlieb System 3* - All games from Lights,Camera,Action (1989) to Barb Wire (1996)
 - *Hankin Pinball* - All games from FJ Holden (1978) to Orbit 1 (1981)
 - *Game Plan Pinball* - All games from Rio (1978) to Cyclopes (1985)
-- *Atari Pinball* - All games from Atarians (1976) to Road Runner (1979)
+- *Atari Pinball* - All games from Atarians (1976) to 4x4 (1983)
 - *Zaccaria Pinball* - All games from Winter Sports (1978) to New Star's Phoenix (1987)
 - *Taito Pinball* - All that's available... games between 1980 and 1985
 - *Midway Pinball* - Rotation VIII (1978)
@@ -139,6 +158,7 @@ See [SUPPORTED_MACHINES.md](SUPPORTED_MACHINES.md) for a more complete, machine-
 - *Mirco*
 - *Sport Matic*
 - *Regama* - Trebol
+- *Elbos* - Genesis (1982)
 - *Spooky Pinball (PinHeck)* - America's Most Haunted (2014), Domino's Spectacular Pinball Adventure (2016), Rob Zombie's Spookshow International (2016), The Jetsons (2017)
 - **Prototype games and modifications**
   - Dave Nutting's Flicker (Sep 1974)

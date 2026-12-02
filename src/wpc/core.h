@@ -51,6 +51,10 @@
 #  define CORE_SCREENX 320
 #  define CORE_SCREENY 256
 #endif /* VPINMAME */
+/*-- the rows the status display (lamps, switches, solenoids) takes below a machine's displays: a 3 row gap,
+     then its tallest block, the solenoids at 2 rows per 8 up to CORE_MODOUT_SOL_MAX (19 rows). For a driver
+     whose displays fill its screen; a 7 segment diagnostic LED would need more */
+#define CORE_STATUSROWS (3 + 2 * (CORE_MODOUT_SOL_MAX / 8) + 1)
 
 /*-----------------
 /  define the game
@@ -254,7 +258,7 @@ typedef enum {
 
 
 #define PINMAME_VIDEO_UPDATE(name) void (name)(struct mame_bitmap *bitmap, const struct rectangle *cliprect, core_tLCDLayout *layout)
-typedef int (*ptPinMAMEvidUpdate)(struct mame_bitmap *bitmap, const struct rectangle *cliprect, const core_tLCDLayout *layout);
+typedef void (*ptPinMAMEvidUpdate)(struct mame_bitmap *bitmap, const struct rectangle *cliprect, const core_tLCDLayout *layout);
 
 /*---------------------------------------
 / WPC driver constants
@@ -424,8 +428,8 @@ typedef int (*ptPinMAMEvidUpdate)(struct mame_bitmap *bitmap, const struct recta
 #define CORE_MODOUT_BULB_44_18V_DC_S11   203 /* Incandescent #44/555 Bulb connected to 18V, commonly used for lamp matrix with short strobing */
 #define CORE_MODOUT_BULB_44_18V_DC_SE    204 /* Incandescent #44/555 Bulb connected to 18V, commonly used for lamp matrix with short strobing */
 #define CORE_MODOUT_BULB_44_20V_DC_CC    205 /* Incandescent #44/555 Bulb connected to 20V, commonly used for lamp matrix with short strobing */
-#define CORE_MODOUT_BULB_44_20V_AC_POS_BY 206/* Incandescent #44/555 Bulb connected to AC 20.5V with a diode for positive half (Bally 6803) */
-#define CORE_MODOUT_BULB_44_20V_AC_NEG_BY 207/* Incandescent #44/555 Bulb connected to AC 20.5V with a diode for negative half (Bally 6803) */
+#define CORE_MODOUT_BULB_44_10V_AC_POS_BY 206/* Incandescent #44/555 Bulb connected to AC 10.25V with a diode for positive half (Bally 6803) */
+#define CORE_MODOUT_BULB_44_10V_AC_NEG_BY 207/* Incandescent #44/555 Bulb connected to AC 10.25V with a diode for negative half (Bally 6803) */
 #define CORE_MODOUT_BULB_89_20V_DC_WPC   301 /* Incandescent #89 Bulb connected to 20V, commonly used for flashers */
 #define CORE_MODOUT_BULB_89_20V_DC_GTS3  302 /* Incandescent #89 Bulb connected to 20V, commonly used for flashers */
 #define CORE_MODOUT_BULB_89_32V_DC_S11   303 /* Incandescent #89 Bulb connected to 32V, used for flashers on S11 with output strobing */
@@ -491,7 +495,6 @@ typedef struct {
    } state;
    double flipTimeStamps[FLIP_BUFFER_SIZE];
    unsigned int flipBufferPos;            /* Writer: free running flip count; parity is the binary state, % FLIP_BUFFER_SIZE the buffer index */
-   unsigned int flipSeq;                  /* Writer: odd while a flip is being recorded */
    double onTime;                         /* Writer: total ON time up to the last flip */
    unsigned int lastIntegrationFlipPos;   /* Reader: last integrated flip */
    double readTime;                       /* Reader: time of the last integration */
@@ -599,8 +602,16 @@ void core_setLampBlank(volatile UINT8 *lampMatrix, int col, int row);
 
 /*-- switch handling --*/
 extern void core_setSw(int swNo, int value);
+/* Called with the matrix entry each time core_setSw changes a switch, from the caller's thread: a
+   driver that samples the matrix (SPIKE 1) learns of a closure that opened again before it looked */
+extern void (*core_swChangedHook)(int swMatrixNo);
 extern int core_getSw(int swNo);
 extern void core_updInvSw(int swNo, int inv);
+/*-- switch set by the host (VPinMAME, libpinmame), logged by -record and replayed by -playback --*/
+extern void core_setHostSw(int swNo, int value);
+extern struct _mame_file *core_swlog_fopen(const char *name, const char *ext, int write);
+extern int core_inputlog_open(int game, const char *record, const char *playback);
+extern void core_inputlog_close(void);
 
 /*-- get a switch column. (colEn=bits) --*/
 extern int core_getSwCol(int colEn);
@@ -609,20 +620,24 @@ extern int core_getSwCol(int colEn);
 extern int core_getSol(int solNo);
 extern int core_getPulsedSol(int solNo);
 extern UINT64 core_getAllSol(void);
+extern UINT32 core_getAllSolHigh(void);
 extern void core_getAllPhysicSols(float* const state);
 
 /*-- AC sync and PWM integration --*/
 extern void core_update_pwm_outputs(const int startIndex, const int count);
+extern float core_get_pwm_output(const int index); // one output's value: integrated up to now on the emulation thread, the published one elsewhere
 extern void core_update_pwm_output_sol_2_state(const double now, const int index, const int isFlip, const int state);
 INLINE void core_update_pwm_gis(void) { if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_GI)) core_update_pwm_outputs(CORE_MODOUT_GI0, coreGlobals.nGI); }
 INLINE void core_update_pwm_solenoids(void) { if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_ENABLE_MODSOL)) core_update_pwm_outputs(CORE_MODOUT_SOL0, coreGlobals.nSolenoids); }
 INLINE void core_update_pwm_segments(void) { if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_ALPHASEGS)) core_update_pwm_outputs(CORE_MODOUT_SEG0, coreGlobals.nAlphaSegs); }
 INLINE void core_update_pwm_lamps(void) { if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_LAMPS)) core_update_pwm_outputs(CORE_MODOUT_LAMP0, coreGlobals.nLamps); }
 extern void core_set_pwm_output_type(int startIndex, int count, int type);
+extern void core_set_pwm_output_driver_value(int startIndex, int count);
+extern int  core_is_pwm_output_driver_value(int index);
 extern void core_set_pwm_output_types(int startIndex, int count, int* outputTypes);
 extern void core_set_pwm_output_bulb(int startIndex, int count, int bulb, float U, int isAC, float serial_R, float relative_brightness);
 extern void core_set_pwm_output_led_vfd(int startIndex, int count, int isVFD, float relative_brightness); // Relative brightness should be (period length / pulse length)
-extern int core_get_pwm_output_type(int index);
+extern int  core_get_pwm_output_type(int index);
 extern void core_write_pwm_output(int startIndex, int count, UINT8 bitStates); // Write binary state of count outputs, taking care of PWM integration based on physical model of connected device
 extern void core_write_pwm_output_8b(int startIndex, UINT8 bitStates);
 INLINE void core_write_pwm_output_16b(int index, UINT16 bitStates) { core_write_pwm_output_8b(index, bitStates & 0xFF); core_write_pwm_output_8b(index + 8, bitStates >> 8); }
@@ -657,6 +672,7 @@ INLINE void core_zero_cross(void) { coreGlobals.lastACPositiveZeroCrossTimeStamp
 
 #define CORE_DMD_PWM_PREINTEGRATED_LINEAR_4  0x100
 #define CORE_DMD_PWM_PREINTEGRATED_SAM       0x101
+#define CORE_DMD_PWM_PREINTEGRATED_LINEAR_16 0x102
 
 extern void core_dmd_pwm_init(const core_tLCDLayout* layout, const int filter, const int raw_combiner, const int isReversedByte);
 extern void core_dmd_submit_frame(const core_tLCDLayout* layout, const UINT8* frame, const int ntimes);
@@ -715,6 +731,13 @@ INLINE unsigned int core_BitColToNum(unsigned int n)
 #else
    return __builtin_ctz(n);
 #endif
+}
+
+// Same as core_BitColToNum for strobes where several bits can be active at once
+// (seen at power-up, before the CPU drives the port): uses the lowest one
+INLINE unsigned int core_LowestBitColToNum(unsigned int n)
+{
+   return core_BitColToNum(n & (0u - n));
 }
 
 //

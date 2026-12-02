@@ -85,6 +85,7 @@
 #include "core.h"
 #include "capcoms.h"
 #include "sndbrd.h"
+#include "snd_cmd.h"
 
 //Turn off when not testing mpg audio
 #define TEST_MPGAUDIO      0
@@ -384,8 +385,8 @@ static WRITE16_HANDLER(cc_portb_w) {
 //                                 B use frequency defined by writing at 40C00404
 //                                 A use frequency defined by writing at 40C00402
 //                             . ??? are unknown. Breakshot, Flipper Football & KingPin always set them to 011, except if an auxiliary board is present, then it is set to 111
-//   $40C00402  u16IRQ4line1f  is IRQ4 line 1 frequency (0x1000 - (data & 0x0FFF)) * 88.6489 CPU cycles
-//   $40C00404  u16IRQ4line2f  is IRQ4 line 2 frequency (0x1000 - (data & 0x0FFF)) * 88.6489 CPU cycles
+//   $40C00402  u16IRQ4line1f  is IRQ4 line 1 frequency (0x1000 - (data & 0x0FFF)) * 6.334 DBF loop passes (88.675 cycles with 14 cycle passes)
+//   $40C00404  u16IRQ4line2f  is IRQ4 line 2 frequency (0x1000 - (data & 0x0FFF)) * 6.334 DBF loop passes (88.675 cycles with 14 cycle passes)
 //
 // No other access were witnessed, so others are likely unused.
 //
@@ -404,6 +405,17 @@ static WRITE16_HANDLER(cc_portb_w) {
 #else
 #define LOG_U16(x)
 #endif
+
+// The U16 periods are known from the ROM startup tests, which count passes of a DBF D0,* loop until the interrupt (IRQ1 and IRQ4
+// tests at $1009202C and $10092160 in Pinball Magic): they are kept in passes and converted with the 68306 core's cost of a pass,
+// so that they keep matching with the old cycle counts (14 cycles) as with the data sheet ones (10 cycles, M68K_CYCLE_FIX)
+#define U16_PASSES(passes)       TIME_IN_SEC((passes) * m68000_dbcc_loop_cycles() / (double)CPU_CLOCK)
+#define U16_IRQ4_PASSES_PER_UNIT (88.675 / 14.) // IRQ4 lines 1 & 2: passes per unit of (0x1000 - frequency register)
+
+// TODO with the data sheet cycle counts (M68K_CYCLE_FIX), express the U16 timings in CPU clocks instead: the DMD row clock measured on
+// hardware is CPU_CLOCK / 1024 and a U16 unit is 1/16 row, i.e. exactly 64 clocks (6.334 passes of 10 cycles = 63.3 clocks today, and
+// IRQ4 line 3, the DMD VBlank, then matches the measured 4 frame group within 1%). Not possible with the old cycle counts, whose
+// 14 cycle passes would fail the startup tests. The IRQ1 periods would need the same review (and its 120/165 and zero cross hacks)
 
 static void cc_u16irq1(int data) {
   //if (!locals.irq1State) printf(">> Raise IRQ1\n");
@@ -511,9 +523,10 @@ static WRITE16_HANDLER(u16_w) {
 
     case 0x200: { // IRQ1 Frequency, IRQ4 line 1/2/3 enable
       LOG_U16(("PC %08x - U16w IRQ1 f=%x IRQ4=%x [data@%03x=%04x] (%04x)\n", activecpu_get_pc(), (data >> 6) & 3, (data & 0x7) ^ 4, offset, data, mem_mask));
-      //static const int irq1NCycles[] = { 22662, 11308, 5631, 2789 }; // Number of CPU cycles taken from startup check disassembly (value without IRQ1 adjusting on ACK)
-      static const int irq1NCycles[] = { 22602, 11248, 5571, 2729 }; // Number of CPU cycles taken from startup check disassembly (value with IRQ1 adjusting on ACK)
-      locals.u16IRQ1Period = TIME_IN_SEC(irq1NCycles[(data >> 6) & 3] / (double)CPU_CLOCK);
+      // Number of DBF loop passes taken from startup check disassembly, given as CPU cycles of 14 cycle passes
+      //static const double irq1Passes[] = { 22662 / 14., 11308 / 14., 5631 / 14., 2789 / 14. }; // (value without IRQ1 adjusting on ACK)
+      static const double irq1Passes[] = { 22602 / 14., 11248 / 14., 5571 / 14., 2729 / 14. }; // (value with IRQ1 adjusting on ACK)
+      locals.u16IRQ1Period = U16_PASSES(irq1Passes[(data >> 6) & 3]);
       timer_adjust(locals.u16IRQ1timer, locals.u16IRQ1Adjust ? (locals.u16IRQ1Period * 120.0 / 165.0) : locals.u16IRQ1Period, 0, locals.u16IRQ1Adjust ? (locals.u16IRQ1Period * 120.0 / 165.0) : locals.u16IRQ1Period);
       timer_adjust(locals.u16IRQ4Line1timer, locals.u16IRQ4Line1Period, 0, locals.u16IRQ4Line1Period);
       timer_adjust(locals.u16IRQ4Line2timer, locals.u16IRQ4Line2Period, 0, locals.u16IRQ4Line2Period);
@@ -525,12 +538,12 @@ static WRITE16_HANDLER(u16_w) {
     }
     case 0x201: { // IRQ4 Line 1 frequency
       LOG_U16(("PC %08x - U16w IRQ4 f1=%03x     [data@%03x=%04x] (%04x)\n", activecpu_get_pc(), data, offset, data, mem_mask));
-      locals.u16IRQ4Line1Period = TIME_IN_SEC(((0x1000 - (data & 0x0FFF)) * 88.675) / (double)CPU_CLOCK);
+      locals.u16IRQ4Line1Period = U16_PASSES((0x1000 - (data & 0x0FFF)) * U16_IRQ4_PASSES_PER_UNIT);
       break;
     }
     case 0x202: { // IRQ4 Line 2 frequency
       LOG_U16(("PC %08x - U16w IRQ4 f2=%03x     [data@%03x=%04x] (%04x)\n", activecpu_get_pc(), data, offset, data, mem_mask));
-      locals.u16IRQ4Line2Period = TIME_IN_SEC(((0x1000 - (data & 0x0FFF)) * 88.675) / (double)CPU_CLOCK);
+      locals.u16IRQ4Line2Period = U16_PASSES((0x1000 - (data & 0x0FFF)) * U16_IRQ4_PASSES_PER_UNIT);
       break;
     }
     default:
@@ -777,9 +790,9 @@ static MACHINE_INIT(cc) {
   //Copy 1st 0x100 bytes of rom into RAM for vector table
   memcpy(ramptr, memory_region(REGION_USER1), 0x100);
 
-  core_dmd_pwm_init(core_gameData->lcdLayout, CORE_DMD_PWM_FILTER_WPC, CORE_DMD_PWM_COMBINER_SUM_1_2_1, 1);
   const int dmdHeight = core_gameData->lcdLayout->start;
-  timer_pulse(dmdHeight / (16279.409 / 3.0), 0, cc_dmd_rasterizer_sync); // 16.279kHz is the row clock, leading to 508.73Hz for 128x32 / 254.36Hz for 256x64, rasterizer produces 3 frames
+  core_dmd_pwm_init(core_gameData->lcdLayout, dmdHeight > 32 ? CORE_DMD_PWM_FILTER_CAPCOM_256x64 : CORE_DMD_PWM_FILTER_CAPCOM_128x32, CORE_DMD_PWM_COMBINER_SUM_1_2_1, 1);
+  timer_pulse(dmdHeight / (16279.409 / 4.0), 0, cc_dmd_rasterizer_sync); // 16.279kHz is the row clock, leading to 508.73Hz for 128x32 / 254.36Hz for 256x64, rasterizer produces 4 frames
 
   // Initialize outputs
   coreGlobals.nLamps = 64 + core_gameData->hw.lampCol * 8; // Lamp Matrix A & B, +1 col for PWM diag LED
@@ -872,8 +885,10 @@ static MACHINE_INIT(cc) {
         if (coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + i].type != CORE_MODOUT_SOL_2_STATE
               && coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + i].type != CORE_MODOUT_BULB_89_20V_DC_WPC)
            core_set_pwm_output_type(CORE_MODOUT_SOL0 + i, 1, CORE_MODOUT_LEGACY_SOL_2_STATE);
+  // All matrix lamps, up to the diagnostic LED column: 64 with matrix B only (Breakshot, Pool Player, lampCol 1), 128 with
+  // both matrices (lampCol 9; 120 for Flipper Football 1.03, lampCol 8). The diagnostic LEDs keep their LED integration
   if ((options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_LAMPS) == 0)
-     core_set_pwm_output_type(CORE_MODOUT_LAMP0, 80 /*coreGlobals.nLamps*/, CORE_MODOUT_LEGACY_SOL_2_STATE);
+     core_set_pwm_output_type(CORE_MODOUT_LAMP0, coreGlobals.nLamps - 8, CORE_MODOUT_LEGACY_SOL_2_STATE);
   if ((options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_GI) == 0)
      core_set_pwm_output_type(CORE_MODOUT_GI0, coreGlobals.nGI, CORE_MODOUT_LEGACY_SOL_2_STATE);
 
@@ -885,12 +900,12 @@ static MACHINE_INIT(cc) {
   locals.u16IRQ4Line2timer = timer_alloc(cc_u16irq4line2);
   locals.u16IRQ4Line3timer = timer_alloc(cc_u16irq4line3);
   // defaults IRQ periods
-  locals.u16IRQ1Period = TIME_IN_SEC(22668 / (double)CPU_CLOCK);
-  locals.u16IRQ4Line1Period = TIME_IN_SEC(((0x1000 - (0x0800 & 0x0FFF)) * 88.675) / (double)CPU_CLOCK);
-  locals.u16IRQ4Line2Period = TIME_IN_SEC(((0x1000 - (0x0800 & 0x0FFF)) * 88.675) / (double)CPU_CLOCK);
+  locals.u16IRQ1Period = U16_PASSES(22668 / 14.);
+  locals.u16IRQ4Line1Period = U16_PASSES((0x1000 - (0x0800 & 0x0FFF)) * U16_IRQ4_PASSES_PER_UNIT);
+  locals.u16IRQ4Line2Period = U16_PASSES((0x1000 - (0x0800 & 0x0FFF)) * U16_IRQ4_PASSES_PER_UNIT);
   // Flipper Football frequency for IRQ4 Line 3 is half of other games => likely DMD vblank since DMD has twice more lines (so 45.9Hz for FF, 91.8Hz for others)
   int defaultLine3 = (core_gameData->hw.gameSpecific1 == 9 || core_gameData->hw.gameSpecific1 == 12) ? 0x0000 : 0x0800;
-  locals.u16IRQ4Line3Period = TIME_IN_SEC(((0x1000 - (defaultLine3 & 0x0FFF)) * 88.675) / (double)CPU_CLOCK);
+  locals.u16IRQ4Line3Period = U16_PASSES((0x1000 - (defaultLine3 & 0x0FFF)) * U16_IRQ4_PASSES_PER_UNIT);
 
 #if TEST_MPGAUDIO
   //Freeze cpu so it won't slow down the emulation
@@ -1072,11 +1087,14 @@ MACHINE_DRIVER_END
 // Readings and reverse engineering shows that the chip read data from RAM and rasterizes it, creating 4 PWM frames.
 // Each line is made of 256 dots, each dot being 2 bits. On 128x32 displays, the first 128 dots are ignored by the display.
 // The rasterizer converts the 2 bit values into 4 PWM frames (leading to 4 shades) but the CPU may also quickly
-// change pages, leading to longer PWM patterns (multiple groups of 3 frames) leading to more shades.
+// change pages, leading to longer PWM patterns (multiple groups of 4 frames) leading to more shades.
 // The (measured) timings are the followings:
 // - 128x32: 1.965ms per frame, 61.417µs per line, dots are 250/250/250/208ns (per group of 4)
 // - 256x64: 3.931ms per frame, 61.417µs per line, dots are 250/250/250/208ns (per group of 4)
 // Therefore we setup a timer with the right timing which decodes the 2 bit data into frames and submit them for PWM integration
+// TODO RAM is read once per group of 4 frames (7.9ms for 128x32, 15.7ms for 256x64), while the U16 reads it for each frame, so the
+// quick page toggles of the CPU (2ms) are only partly seen. Running the timer once per frame and rasterizing the next frame of the
+// 0,1,2,1 sequence from RAM each time would match the hardware (to be validated on an animation using such page toggles)
 static void cc_dmd_rasterizer_sync(int param) {
    const int dmdWidth = core_gameData->lcdLayout->length / 8;
    const int dmdHeight = core_gameData->lcdLayout->start;
@@ -1111,15 +1129,16 @@ static void cc_dmd_rasterizer_sync(int param) {
          *pwm2++ = lum0 & lum1;
       }
    }
-   // U16 rasterizer decodes and produces 4 frames with the following order: 0,1,2,1 leading to 0 / 25 / 50 / 100 luminance levels as the PWM patterns are the followings:
-   // 0 => 0 / 0 / 0 / 0
-   // 1 => 1 / 0 / 0 / 0
-   // 2 => 0 / 1 / 0 / 1
-   // 3 => 1 / 1 / 1 / 1
+   // U16 rasterizer produces 4 frames per cycle; submitted in the order PWM0, PWM2, PWM1, PWM2 they give 0 / 25 / 50 / 100% luminance
+   // (see recordings on real hardware https://github.com/PPUC/dmdreader/tree/ppuc/logicanalyzer):
+   // 0 => 0 / 0 / 0 / 0 - PWM0 = 0 / PWM1 = 0 / PWM2 = 0
+   // 1 => 1 / 0 / 0 / 0 - PWM0 = 1 / PWM1 = 0 / PWM2 = 0
+   // 2 => 1 / 0 / 1 / 0 - PWM0 = 1 / PWM1 = 1 / PWM2 = 0 (the recordings show 0 / 1 / 0 / 1: the same 50%, the other phase)
+   // 3 => 1 / 1 / 1 / 1 - PWM0 = 1 / PWM1 = 1 / PWM2 = 1
    core_dmd_submit_frame(core_gameData->lcdLayout, &locals.pwmDmdFrames[0 * 256 * 8], 1); // PWM0
-   core_dmd_submit_frame(core_gameData->lcdLayout, &locals.pwmDmdFrames[1 * 256 * 8], 1); // PWM1
    core_dmd_submit_frame(core_gameData->lcdLayout, &locals.pwmDmdFrames[2 * 256 * 8], 1); // PWM2
    core_dmd_submit_frame(core_gameData->lcdLayout, &locals.pwmDmdFrames[1 * 256 * 8], 1); // PWM1
+   core_dmd_submit_frame(core_gameData->lcdLayout, &locals.pwmDmdFrames[2 * 256 * 8], 1); // PWM2
 }
 
 // Goofy Hoops - using Q-Sound chip and different memory / port mapping on 68306 MPU 
@@ -1128,6 +1147,48 @@ static data16_t *rom_base2;
 
 static void romstar_irq1(int data) {
   cpu_set_irq_line(0, MC68306_IRQ_1, PULSE_LINE);
+}
+
+// Track Sound Commands:
+
+/* Goofy Hoops has no explicit sound board or commands: the 68306 drives the QSound chip with a sequencer
+   of its own. The game plays an effect with play_sfx(sequence, pan, channel) and a song with
+   play_song(song); both keep what they play in RAM for the sequencer's interrupt, which advances it
+   itself:
+   - play_sfx stores the sequence (one past its priority byte) in the channel's structure, at 4 bytes
+     from its start (channels at $99C, 18 bytes each);
+   - play_song stores the song's address in $B16.
+   The address of the sequence or song is the sound command. The two stores (a move.l from A0) are
+   found in the program, so that only these instructions count */
+#define ROMSTAR_CMD_START 0x0990
+#define ROMSTAR_CMD_END   0x0b3f
+static struct { UINT32 sfxPc, songPc; } romstarCmd;
+
+static WRITE16_HANDLER(romstar_cmd_w) {
+  const int addr = ROMSTAR_CMD_START + offset * 2;
+  const UINT32 pc = activecpu_get_previouspc();
+  COMBINE_DATA(&ramptr[ROMSTAR_CMD_START / 2 + offset]);
+  if (pc == romstarCmd.sfxPc && (addr - 0x99c) % 0x12 == 6) // the low word of the sequence pointer
+    snd_cmd_log(0, ((ramptr[addr / 2 - 1] << 16) | ramptr[addr / 2]) - 1);
+  else if (pc == romstarCmd.songPc && addr == 0xb18) // the low word of the song pointer
+    snd_cmd_log(0, (ramptr[addr / 2 - 1] << 16) | ramptr[addr / 2]);
+}
+
+static void romstar_findSounds(void) {
+  // "move.l A0,($4,A1); move.l A0,(A1); move.w #1,($c,A1)" and "move.l A0,$b1a.w; move.l A0,$b16.w"
+  static const UINT16 sfx[] = { 0x2348, 0x0004, 0x2288, 0x337c, 0x0001, 0x000c };
+  static const UINT16 song[] = { 0x21c8, 0x0b1a, 0x21c8, 0x0b16 };
+  const UINT16 *rom = (const UINT16 *)memory_region(REGION_USER1);
+  int i;
+  memset(&romstarCmd, 0, sizeof(romstarCmd));
+  for (i = 0; i < 0x80000 - 8; i++) {
+    if (!romstarCmd.sfxPc && !memcmp(rom + i, sfx, sizeof(sfx)))
+      romstarCmd.sfxPc = 0x10000000 + 2 * i;
+    else if (!romstarCmd.songPc && !memcmp(rom + i, song, sizeof(song)))
+      romstarCmd.songPc = 0x10000000 + 2 * i + 4;
+  }
+  if (romstarCmd.sfxPc && romstarCmd.songPc)
+    install_mem_write16_handler(0, ROMSTAR_CMD_START, ROMSTAR_CMD_END, romstar_cmd_w);
 }
 
 static MACHINE_INIT(romstar) {
@@ -1142,15 +1203,17 @@ static MACHINE_INIT(romstar) {
   //Init soundboard (needed for sound commander to work)
   sndbrd_0_init(core_gameData->hw.soundBoard, CAPCOMS_CPUNO, memory_region(CAPCOMS_ROMREGION),NULL,NULL);
 
+  romstar_findSounds();
+
   //IRQ1 clock - trying to come as near as possible to the real thing
   timer_pulse(TIME_IN_HZ(970), 0, romstar_irq1);
 
   //IRQ4 clock - might be unused, still pulse it because we don't know what that U8 chip does...
   /* FIXME timer_pulse(TIME_IN_HZ(100), 0, cc_u16irq4); */
   
-  core_dmd_pwm_init(core_gameData->lcdLayout, CORE_DMD_PWM_FILTER_WPC, CORE_DMD_PWM_COMBINER_SUM_1_2_1, 1);
   const int dmdHeight = core_gameData->lcdLayout->start;
-  timer_pulse(dmdHeight / (16279.409 / 3.0), 0, cc_dmd_rasterizer_sync); // 16.279kHz is the row clock, leading to 508.73Hz for 128x32 / 254.36Hz for 256x64, rasterizer produces 3 frames
+  core_dmd_pwm_init(core_gameData->lcdLayout, dmdHeight > 32 ? CORE_DMD_PWM_FILTER_CAPCOM_256x64 : CORE_DMD_PWM_FILTER_CAPCOM_128x32, CORE_DMD_PWM_COMBINER_SUM_1_2_1, 1);
+  timer_pulse(dmdHeight / (16279.409 / 4.0), 0, cc_dmd_rasterizer_sync); // 16.279kHz is the row clock, leading to 508.73Hz for 128x32 / 254.36Hz for 256x64, rasterizer produces 4 frames
 
   // FIXME missing physics output definition
 }
@@ -1199,12 +1262,14 @@ static WRITE16_HANDLER(vol_w) {
 }
 
 static WRITE16_HANDLER(disp_w) {
-  if (!offset) locals.dmdRasterizerAddress = 0x00070000 | data;
+  // visible page: 4 KB (one 256x64 frame of 2 bit dots) each, the 16 of them at the top of RAM from 0x70000
+  if (!offset) locals.dmdRasterizerAddress = (UINT32)((0x70 | data) & 0xFF) << 12;
 }
 
 static WRITE16_HANDLER(sol_w) {
   locals.solenoids |= data << (offset * 8);
-  coreGlobals.solenoids = locals.solenoids;
+  // Switch on at once, off at the next VBlank: assigning the accumulator would drop the outputs not written yet since the last VBlank
+  coreGlobals.solenoids |= data << (offset * 8);
 }
 
 static WRITE16_HANDLER(lamp_w) {

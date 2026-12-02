@@ -404,10 +404,25 @@ S11CS_SOUNDROM88(     "f14_u4.l1",  CRC(43ecaabf) SHA1(64b50dbff03cd556130d0cff4
                       "f14_u19.l1", CRC(d0de4a7c) SHA1(46ecd5786653add47751cc56b38d9db7c4622377))
 S11_ROMEND
 
+//Changes from the stock L-1 ROMs (only U27 differs):
+// 1. Flight Insurance always saves the ball. Stock awarded an extra ball instead, which did nothing when extra balls
+//    are off or at their limit, though the game still showed YOU ARE INSURED.
+// 2. The left (Yagov) kicker starts an 8-second ball saver when its extra ball is lit, unless Rip-Off is lit too.
+// 3. Re-locking a ball whose lock was kicked out no longer scores the lock award.
+// 4. The version is L-F, so the first power-up restores the factory settings and clears the audits and high scores.
+S11_ROMSTART48(f14,lf,"f14_u26.l1", CRC(62c2e615) SHA1(456ce0d1f74fa5e619c272880ba8ac6819848ddc),
+                      "f14_u27.l1", CRC(6b0e0dec) SHA1(13db61e001df2a5bcc48f57ec74728961bc0b6f9))
+S11XS_SOUNDROM88(     "f14_u21.l1", CRC(e412300c) SHA1(382d0cfa47abea295f0c7501bc0a010473e9d73b),
+                      "f14_u22.l1", CRC(c9dd7496) SHA1(de3cb855d87033274cc912578b02d1593d2d69f9))
+S11CS_SOUNDROM88(     "f14_u4.l1",  CRC(43ecaabf) SHA1(64b50dbff03cd556130d0cff47b951fdf37d397d),
+                      "f14_u19.l1", CRC(d0de4a7c) SHA1(46ecd5786653add47751cc56b38d9db7c4622377))
+S11_ROMEND
+
 CORE_GAMEDEF(f14, l1, "F-14 Tomcat (L-1)", 1987, "Williams", s11_mS11AS,0)
 CORE_CLONEDEF(f14, p3, l1, "F-14 Tomcat (P-3 Prototype)", 1987, "Williams", s11_mS11AS,0)
 CORE_CLONEDEF(f14, p4, l1, "F-14 Tomcat (P-4 Prototype)", 1987, "Williams", s11_mS11AS,0)
 CORE_CLONEDEF(f14, p5, l1, "F-14 Tomcat (P-5 Prototype)", 1987, "Williams", s11_mS11AS,0)
+CORE_CLONEDEF(f14, lf, l1, "F-14 Tomcat (L-F MOD)", 2026, "Williams", s11_mS11AS,0)
 
 /*--------------------
 / Fire! 8/87
@@ -528,6 +543,26 @@ S11CS_SOUNDROM88(       "cycl_u4.l5",  CRC(d04b663b) SHA1(f54c6df08ec73b733cfeb2
                         "cycl_u19.l1", CRC(a20f6519) SHA1(63ded5f76133340fa31d4fe65420f4465866fb85))
 S11_ROMEND
 CORE_CLONEDEF(cycln, l1, l5, "Cyclone (L-1)", 1988, "Williams", s11_mS11BS,0)
+
+//Changes from the stock L-5 ROMs:
+// 1. The Gate Jackpot is set to 500,000 at the start of every game, for every player.
+// 2. Each player has their own Gate Jackpot. Rollover increments and jackpot
+//    collection only affect the player who is up. Each player starts at 500,000.
+// 3. The end-of-game +1,000,000 jackpot bonus is removed, so the jackpot no
+//    longer depends on credits or free play.
+// 4. Free play is the factory default setting.
+// 5. The ROM version shown on the display at power-up is "564 C-5" instead of
+//    "564 L-5". Because the version changed, the first power-up with these ROMs
+//    resets the adjustments to the factory defaults (free play on).
+// 6. The per-block ROM checksums are rebalanced so the power-up ROM test passes.
+S11_ROMSTART48(cycln,l5c,"cycl_u26.c5",CRC(33DFEEB7) SHA1(69026c27deb28a88fa91cf6f1db4679f687ddc75),
+                        "cycl_u27.c5", CRC(B68AEDB6) SHA1(afb6fcad2b63707a1d059186d57f0fcbca17f5d1))
+S11XS_SOUNDROM88(       "cycl_u21.l1", CRC(d4f69a7c) SHA1(da0ce27d92b22583be54a41fc8083cee803c987a),
+                        "cycl_u22.l1", CRC(28dc8f13) SHA1(bccce3a9b6b2f52da919c6df8db07e5e3de12657))
+S11CS_SOUNDROM88(       "cycl_u4.l5",  CRC(d04b663b) SHA1(f54c6df08ec73b733cfeb2a989e44e5c04da3d9e),
+                        "cycl_u19.l1", CRC(a20f6519) SHA1(63ded5f76133340fa31d4fe65420f4465866fb85))
+S11_ROMEND
+CORE_CLONEDEF(cycln, l5c, l5, "Cyclone (L-5C Competition MOD)", 2026, "Williams", s11_mS11BS,0)
 
 /*--------------------
 / Banzai Run 7/88
@@ -898,6 +933,24 @@ S11CS_SOUNDROM88(       "bk2k_u4.l2",  CRC(1d87281b) SHA1(609288b017aac6ce6da871
                         "bk2k_u19.l1", CRC(58e162b2) SHA1(891f810ae18b46593f570d719f0290a1d08a1a10))
 S11_ROMEND
 CORE_CLONEDEF(bk2k,pf1,l4, "Black Knight 2000 (PF-1 Prototype French)", 1989, "Williams", s11_mS11BS,0)
+
+S11_ROMSTART48(bk2k,l4c,"bk2k_u26.l4c",CRC(B4062866) SHA1(b51e96a0a93ef9b79cdc4e685dc3d76a0cdf9ba6),
+                        "bk2k_u27.l4c",CRC(2CEBC150) SHA1(f269539a72f6943e809e89a6cc92f84b640c14ca))
+S11XS_SOUNDROM88(       "bk2k_u21.l1", CRC(08be36ad) SHA1(0f4c448e003df54ed8ccf0e0c57f6123ce1e2027),
+                        "bk2k_u22.l1", CRC(9c8becd8) SHA1(9090e8104dad63f14246caabafec428d94d5e18d))
+S11CS_SOUNDROM88(       "bk2k_u4.l2",  CRC(1d87281b) SHA1(609288b017aac6ce6da8717a35fdf87013adeb3c),
+                        "bk2k_u19.l1", CRC(58e162b2) SHA1(891f810ae18b46593f570d719f0290a1d08a1a10))
+S11_ROMEND
+CORE_CLONEDEF(bk2k,l4c,l4, "Black Knight 2000 (L-4C Competition MOD Fixed 1M jackpot)", 2026, "Williams", s11_mS11BS,0)
+
+S11_ROMSTART48(bk2k,l4c2,"bk2k_u26.l4c2",CRC(CD546561) SHA1(27cacb6defce4773388ab2d57ffa59015b1e5124),
+                        "bk2k_u27.l4c",CRC(2CEBC150) SHA1(f269539a72f6943e809e89a6cc92f84b640c14ca))
+S11XS_SOUNDROM88(       "bk2k_u21.l1", CRC(08be36ad) SHA1(0f4c448e003df54ed8ccf0e0c57f6123ce1e2027),
+                        "bk2k_u22.l1", CRC(9c8becd8) SHA1(9090e8104dad63f14246caabafec428d94d5e18d))
+S11CS_SOUNDROM88(       "bk2k_u4.l2",  CRC(1d87281b) SHA1(609288b017aac6ce6da8717a35fdf87013adeb3c),
+                        "bk2k_u19.l1", CRC(58e162b2) SHA1(891f810ae18b46593f570d719f0290a1d08a1a10))
+S11_ROMEND
+CORE_CLONEDEF(bk2k,l4c2,l4, "Black Knight 2000 (L-4C Competition MOD Per-player jackpot)", 2026, "Williams", s11_mS11BS,0)
 
 /*-----------------------
 / Police Force 9/89

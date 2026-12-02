@@ -4,7 +4,9 @@
 
 Every solid state pinball machine known to the [Open Pinball Database](https://opdb.org/),
 matched against the drivers in `src/wpc`, so you can see at a glance what PinMAME
-emulates, what it emulates imperfectly, and what it does not emulate at all.
+emulates, what it emulates imperfectly, and what it does not emulate at all. Note that it
+may not be complete, so use the builtin functionality to create a gamelist that features
+the full list of games.
 
 ## Scope: solid state, and end of life
 
@@ -22,32 +24,32 @@ Dorado City of Gold*, the row is the solid state one.
 
 **PinMAME only emulates machines that are considered end of life.** Work starts on a
 machine once it is no longer commercially current. In practice this means a machine
-released less than 10 years ago is unlikely to be emulated, so everything from **2016
+released less than 5 years ago is unlikely to be emulated, so everything from **2021
 onwards** is listed separately below as not expected rather than as missing.
 
 ## Summary
 
 | Status                           | Machines | Share |
 | -------------------------------- | -------: | ----: |
-| Fully working                    |      574 | 69.0% |
+| Fully working                    |      584 | 69.7% |
 | Partially working                |       31 |  3.7% |
-| Emulated but not working         |        1 |  0.1% |
-| Not emulated                     |       97 | 11.7% |
-| Not emulated — released recently |      129 | 15.5% |
-| **Total**                        |  **832** |       |
+| Emulated but not working         |        0 |  0.0% |
+| Not emulated                     |      143 | 17.1% |
+| Not emulated — released recently |       80 |  9.5% |
+| **Total**                        |  **838** |       |
 
 ### By decade
 
 | Decade | Total | Fully working | Partial | Not working | Not emulated |
 | ------ | ----: | ------------: | ------: | ----------: | -----------: |
 | 1970s  |   170 |           111 |       5 |           0 |           54 |
-| 1980s  |   328 |           279 |      23 |           1 |           25 |
+| 1980s  |   330 |           282 |      23 |           0 |           25 |
 | 1990s  |   148 |           142 |       3 |           0 |            3 |
 | 2000s  |    25 |            24 |       0 |           0 |            1 |
-| 2010s  |    73 |            18 |       0 |           0 |           55 |
-| 2020s  |    88 |             0 |       0 |           0 |           88 |
+| 2010s  |    73 |            24 |       0 |           0 |           49 |
+| 2020s  |    92 |             1 |       0 |           0 |           91 |
 
-## Fully working (574)
+## Fully working (584)
 
 Every known ROM set runs, and the driver flags nothing wrong with any of them.
 
@@ -243,6 +245,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Devil's Dare                                   | 1982 | Gottlieb               | Alphanumeric | `dvlsdre`, `dvlsdre2`, `dvlsdrea`                    |             |       |
 | Dragonfist                                     | 1982 | Stern Electronics      | Alphanumeric | `dragfib2`, `dragfifp`, `dragfisb` + 7 more          |             |       |
 | Eclipse                                        | 1982 | Gottlieb               | Alphanumeric | `eclipse`, `eclipse7`                                |             |       |
+| Genesis                                        | 1982 | Elbos                  | Alphanumeric | `elgenesi`                                           |             |       |
 | Gork                                           | 1982 | Taito                  | Alphanumeric | `gork`                                               |             |       |
 | Haunted House                                  | 1982 | Gottlieb               | Alphanumeric | `hh`, `hh_1`, `hh_3` + 6 more                        |             |       |
 | Mr. & Mrs. Pac-Man                             | 1982 | Bally                  | Alphanumeric | `m_mpac`, `m_mpaca`, `m_mpacb`                       |             |       |
@@ -261,6 +264,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Thunderball                                    | 1982 | Williams               | Alphanumeric | `thund_p1`, `thund_p2`, `thund_p3`                   |             |       |
 | Varkon                                         | 1982 | Williams               | Alphanumeric | `vrkon_l1`                                           |             |       |
 | Warlok                                         | 1982 | Williams               | Alphanumeric | `wrlok_l3`                                           |             |       |
+| 4X4                                            | 1983 | Atari                  | Alphanumeric | `fourx4`                                             | preliminary |       |
 | Amazon Hunt                                    | 1983 | Gottlieb               | Alphanumeric | `amazonh`, `amazonha`, `amazn2fp` + 1 more           |             |       |
 | Farfalla                                       | 1983 | Zaccaria               | Alphanumeric | `farfalla`, `farfallaa`, `farfallf` + 9 more         |             |       |
 | Firepower II                                   | 1983 | Williams               | Alphanumeric | `fpwr2_l2`                                           |             |       |
@@ -308,6 +312,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Touchdown                                      | 1984 | Gottlieb               | Alphanumeric | `touchdn`                                            |             |       |
 | UFO-X                                          | 1984 | Playmatic              | Alphanumeric | `ufo_x`                                              |             |       |
 | Andromeda                                      | 1985 | Game Plan              | Alphanumeric | `andromea`, `andromed`                               |             |       |
+| Apocalypse Now                                 | 1985 | Jeutel                 | Alphanumeric | `apclpsnw`                                           |             |       |
 | Ator                                           | 1985 | Videodens              | Alphanumeric | `ator`, `ator2`                                      |             |       |
 | Beat the Clock                                 | 1985 | Bally                  | Alphanumeric | `beatclc2`, `beatclck`                               |             |       |
 | Bounty Hunter                                  | 1985 | Gottlieb               | Alphanumeric | `bountgfp`, `bounthfp`, `bountyh` + 1 more           |             |       |
@@ -377,7 +382,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | City Slicker                                   | 1987 | Bally                  | Alphanumeric | `cityslck`                                           |             |       |
 | Dungeons & Dragons                             | 1987 | Bally                  | Alphanumeric | `dungdrag`                                           |             |       |
 | Escape                                         | 1987 | Jac Van Ham            | Alphanumeric | `escape`                                             |             |       |
-| F-14 Tomcat                                    | 1987 | Williams               | Alphanumeric | `f14_l1`, `f14_p3`, `f14_p4` + 1 more                |             |       |
+| F-14 Tomcat                                    | 1987 | Williams               | Alphanumeric | `f14_l1`, `f14_p3`, `f14_p4` + 2 more                |             |       |
 | F1 Grand Prix                                  | 1987 | Bell Games             | Alphanumeric | `f1gp`                                               |             |       |
 | Fire!                                          | 1987 | Williams               | Alphanumeric | `fire_l2`, `fire_l3`                                 |             |       |
 | Future Queen                                   | 1987 | Bell Games             | Alphanumeric | `futrquen`                                           |             |       |
@@ -399,7 +404,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Spring Break                                   | 1987 | Gottlieb               | Alphanumeric | `sprbrafp`, `sprbreak`, `sprbrffp` + 7 more          |             |       |
 | Star Wars                                      | 1987 | Sonic                  | Alphanumeric | `sonstwar`, `sonstwr2`                               |             |       |
 | Star's Phoenix                                 | 1987 | Zaccaria               | Alphanumeric | `nstrpffp`, `nstrphfp`, `nstrphnf` + 5 more          |             |       |
-| Thunder Man                                    | 1987 | Apple Time             | Alphanumeric | `thndrman`                                           |             |       |
+| Thunder Man                                    | 1987 | Apple Time             | Alphanumeric | `thndrman`, `thndrmne`, `thndrmnz` + 1 more          |             |       |
 | Victory                                        | 1987 | Gottlieb               | Alphanumeric | `victory`, `victoryf`, `victoryg` + 7 more           |             |       |
 | White Force                                    | 1987 | Unidesa                | Alphanumeric | `whtforce`                                           |             |       |
 | Wolf Man                                       | 1987 | Peyper                 | Alphanumeric | `wolfman`                                            |             |       |
@@ -407,7 +412,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Banzai Run                                     | 1988 | Williams               | Alphanumeric | `bnzai_g3`, `bnzai_l1`, `bnzai_l3` + 2 more          |             |       |
 | Blackwater 100                                 | 1988 | Bally                  | Alphanumeric | `black100`, `black10s`                               |             |       |
 | Clown                                          | 1988 | Inder                  | DMD          | `pinclofp`, `pinclown`                               |             |       |
-| Cyclone                                        | 1988 | Williams               | Alphanumeric | `cycln_l1`, `cycln_l4`, `cycln_l5`                   |             |       |
+| Cyclone                                        | 1988 | Williams               | Alphanumeric | `cycln_l1`, `cycln_l4`, `cycln_l5` + 1 more          |             |       |
 | Dakar                                          | 1988 | Mr Game                | CGA          | `dakar`                                              |             |       |
 | Diamond Lady                                   | 1988 | Gottlieb               | Alphanumeric | `diamnffp`, `diamngfp`, `diamond` + 3 more           |             |       |
 | Escape from the Lost World                     | 1988 | Bally                  | Alphanumeric | `esclwrld`, `esclwrlg`                               |             |       |
@@ -426,7 +431,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Atlantis                                       | 1989 | Bally                  | Alphanumeric | `atlantis`, `atlantist`, `atla_ltd`                  |             |       |
 | Bad Cats                                       | 1989 | Williams               | Alphanumeric | `bcats_f1`, `bcats_g4`, `bcats_l2` + 4 more          |             |       |
 | Big House                                      | 1989 | Gottlieb               | Alphanumeric | `bighosfp`, `bighouse`, `bighousf` + 3 more          |             |       |
-| Black Knight 2000                              | 1989 | Williams               | Alphanumeric | `bk2k_l4`, `bk2k_la2`, `bk2k_lg1` + 5 more           |             |       |
+| Black Knight 2000                              | 1989 | Williams               | Alphanumeric | `bk2k_l4`, `bk2k_la2`, `bk2k_lg1` + 7 more           |             |       |
 | Bone Busters Inc.                              | 1989 | Gottlieb               | Alphanumeric | `bonebffp`, `bonebgfp`, `bonebsfp` + 7 more          |             |       |
 | Caribbean Cruise                               | 1989 | International          | Alphanumeric | `ccruise`                                            |             |       |
 | Corsario                                       | 1989 | Inder                  | Alphanumeric | `corsarfp`, `corsario`                               |             |       |
@@ -466,7 +471,6 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | A.G. Soccer-Ball / A.G. Football               | 1991 | Alvin G. & Co          | Alphanumeric | `agfoot07`, `agsocc07`, `usafoota` + 6 more          |             |       |
 | Atleta                                         | 1991 | Inder                  | Alphanumeric | `atleta`                                             |             |       |
 | Batman                                         | 1991 | Data East              | DMD          | `btmn_101`, `btmn_103`, `btmn_106` + 2 more          |             |       |
-| Bride of Pinbot                                | 1991 | Williams               | Alphanumeric | `bop_d2`, `bop_d3`, `bop_d4` + 11 more               | full        |       |
 | Cactus Jack's                                  | 1991 | Gottlieb               | Alphanumeric | `cactjack`                                           |             |       |
 | Car Hop                                        | 1991 | Gottlieb               | Alphanumeric | `carhop`                                             |             |       |
 | Checkpoint                                     | 1991 | Data East              | DMD          | `ckpt_a17`                                           |             |       |
@@ -474,15 +478,16 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Gilligan's Island                              | 1991 | Bally                  | DMD          | `gi_d3`, `gi_d4`, `gi_d6` + 6 more                   | full        |       |
 | Harley Davidson                                | 1991 | Bally                  | Alphanumeric | `hd_d1`, `hd_d2`, `hd_d3` + 3 more                   | full        |       |
 | Hoops                                          | 1991 | Gottlieb               | Alphanumeric | `hoops`                                              |             |       |
-| Hurricane                                      | 1991 | Williams               | DMD          | `hurr_d2`, `hurr_l2`, `hurr_d2bs`                    | full        |       |
+| Hurricane                                      | 1991 | Williams               | DMD          | `hurr_d2`, `hurr_l2`, `hurr_d2bs` + 1 more           | full        |       |
 | Star Trek                                      | 1991 | Data East              | DMD          | `trek_110`, `trek_117`, `trek_11a` + 5 more          |             |       |
 | Surf 'n Safari                                 | 1991 | Gottlieb               | Alphanumeric | `surfnsaf`, `surfnsat`                               |             |       |
 | Teenage Mutant Ninja Turtles                   | 1991 | Data East              | DMD          | `tmnt_101`, `tmnt_103`, `tmnt_104` + 3 more          |             |       |
 | Terminator 2: Judgment Day                     | 1991 | Williams               | DMD          | `t2_d2`, `t2_d3`, `t2_d4` + 17 more                  | full        |       |
+| The Machine: Bride of Pinbot                   | 1991 | Williams               | Alphanumeric | `bop_d2`, `bop_d3`, `bop_d4` + 12 more               | full        |       |
 | The Party Zone                                 | 1991 | Bally                  | DMD          | `pz_d1`, `pz_d2`, `pz_d3` + 6 more                   | full        |       |
 | 250 cc                                         | 1992 | Inder                  | Alphanumeric | `ind250cc`                                           |             |       |
 | Al's Garage Band goes on a World Tour          | 1992 | Alvin G. & Co          | DMD          | `wrldtou2`, `wrldtou3`, `wrldtou4` + 1 more          |             |       |
-| Bike Race                                      | 1992 | Sleic                  | DMD          | `bikerac2`, `bikerac3`, `bikerace` + 1 more          |             |       |
+| Bike Race                                      | 1992 | Sleic                  | DMD          | `bikerac2`, `bikerac3`, `bikerace` + 2 more          | yes         |       |
 | Black Rose                                     | 1992 | Bally                  | DMD          | `br_d1`, `br_d4`, `br_l1` + 5 more                   | full        |       |
 | Creature from the Black Lagoon                 | 1992 | Bally                  | DMD          | `cftbl_p3`, `cftbl_d2`, `cftbl_d3` + 5 more          | full        |       |
 | Cue Ball Wizard                                | 1992 | Gottlieb               | DMD          | `cueball`, `cueball1`, `cueball2` + 2 more           |             |       |
@@ -549,7 +554,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Shaq Attaq                                     | 1995 | Gottlieb               | DMD          | `shaqatt2`, `shaqattq`                               |             |       |
 | Stargate                                       | 1995 | Gottlieb               | DMD          | `stargat1`, `stargat2`, `stargat3` + 3 more          |             |       |
 | Theatre of Magic                               | 1995 | Bally                  | DMD          | `tom_06`, `tom_061`, `tom_101f` + 9 more             | full        |       |
-| Waterworld                                     | 1995 | Gottlieb               | DMD          | `waterwl2`, `waterwl5`, `waterwld`                   |             |       |
+| Waterworld                                     | 1995 | Gottlieb               | DMD          | `waterwl2`, `waterwl5`, `waterwld` + 1 more          |             |       |
 | WHO dunnit                                     | 1995 | Bally                  | DMD          | `wd_03r`, `wd_048r`, `wd_10f` + 7 more               | preliminary |       |
 | Airborne                                       | 1996 | Capcom                 | DMD          | `abv105`, `abv106`, `abv106r`                        |             |       |
 | Barb Wire                                      | 1996 | Gottlieb               | DMD          | `barbwire`                                           |             |       |
@@ -566,7 +571,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Space Jam                                      | 1996 | Sega                   | DMD          | `spacejam`, `spacejm2`, `spacejmf` + 2 more          |             |       |
 | Tales of the Arabian Nights                    | 1996 | Williams               | DMD          | `totan_04`, `totan_12`, `totan_13` + 2 more          | preliminary |       |
 | Twister                                        | 1996 | Sega                   | DMD          | `twst_300`, `twst_404`, `twst_405`                   |             |       |
-| Verne's World                                  | 1996 | Spinball               | DMD          | `vrnwrld`                                            |             |       |
+| Verne's World                                  | 1996 | Spinball               | DMD          | `vrnwrld`, `vrnwrldm`                                | yes         |       |
 | Cirqus Voltaire                                | 1997 | Bally                  | DMD          | `cv_10`, `cv_11`, `cv_13` + 4 more                   | preliminary |       |
 | Medieval Madness                               | 1997 | Williams               | DMD          | `mm_05`, `mm_10`, `mm_109` + 4 more                  | full        |       |
 | NBA Fastbreak                                  | 1997 | Bally                  | DMD          | `nbaf_11`, `nbaf_115`, `nbaf_11a` + 5 more           | full        |       |
@@ -602,7 +607,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Pirates of the Caribbean                       | 2006 | Stern                  | DMD          | `potc_108as`, `potc_109ai`, `potc_109as` + 25 more   |             |       |
 | World Poker Tour                               | 2006 | Stern                  | DMD          | `wpt_103a`, `wpt_105a`, `wpt_106a` + 43 more         |             |       |
 | Family Guy / Shrek                             | 2007 | Stern                  | DMD          | `fg_1000af`, `fg_1000ag`, `fg_1000ai` + 18 more      |             |       |
-| Spider-Man                                     | 2007 | Stern                  | DMD          | `sman_102af`, `sman_130af`, `sman_130ai` + 46 more   |             |       |
+| Spider-Man                                     | 2007 | Stern                  | DMD          | `sman_102af`, `sman_130af`, `sman_130ai` + 47 more   |             |       |
 | Wheel of Fortune                               | 2007 | Stern                  | DMD          | `wof_100`, `wof_200`, `wof_200f` + 18 more           |             |       |
 | Batman                                         | 2008 | Stern                  | DMD          | `bdk_130`, `bdk_150`, `bdk_160` + 7 more             |             |       |
 | CSI: Crime Scene Investigation                 | 2008 | Stern                  | DMD          | `csi_102`, `csi_103`, `csi_104` + 4 more             |             |       |
@@ -616,17 +621,24 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | The Rolling Stones                             | 2011 | Stern                  | DMD          | `rsn_100h`, `rsn_103`, `rsn_105` + 2 more            |             |       |
 | Transformers                                   | 2011 | Stern                  | DMD          | `tf_088h`, `tf_100h`, `tf_120` + 10 more             |             |       |
 | AC/DC                                          | 2012 | Stern                  | DMD          | `acd_121`, `acd_125`, `acd_130` + 21 more            |             |       |
-| The Avengers                                   | 2012 | Stern                  | DMD          | `avs_110`, `avs_120h`, `avs_140` + 3 more            |             |       |
+| The Avengers                                   | 2012 | Stern                  | DMD          | `avs_110`, `avs_120h`, `avs_140` + 5 more            |             |       |
+| Transformers The Pin                           | 2012 | Stern                  | Alphanumeric | `tfcp_1018`                                          |             |       |
 | X-Men                                          | 2012 | Stern                  | DMD          | `xmn_100`, `xmn_102`, `xmn_104` + 14 more            |             |       |
-| Avengers the Pin                               | 2013 | Stern                  | DMD          | `avs_170`, `avs_170c`                                |             |       |
+| Avengers the Pin                               | 2013 | Stern                  | Alphanumeric | `avscp_103`                                          |             |       |
 | Metallica                                      | 2013 | Stern                  | DMD          | `mtl_052`, `mtl_103`, `mtl_105` + 31 more            |             |       |
 | Star Trek                                      | 2013 | Stern                  | DMD          | `st_120`, `st_130`, `st_140` + 15 more               |             |       |
 | America's Most Haunted                         | 2014 | Spooky Pinball         | DMD          | `amh_022`, `amh_023`                                 | yes         |       |
 | Mustang                                        | 2014 | Stern                  | DMD          | `mt_120`, `mt_130`, `mt_130h` + 8 more               |             |       |
 | The Walking Dead                               | 2014 | Stern                  | DMD          | `twd_105`, `twd_111`, `twd_111h` + 20 more           |             |       |
-| Domino's Spectacular Pinball Adventure         | 2016 | Spooky Pinball         | DMD          | `dominos_006`                                        | yes         |       |
-| Rob Zombie's Spookshow International           | 2016 | Spooky Pinball         | DMD          | `rzspook_026`                                        | yes         |       |
+| Game of Thrones                                | 2015 | Stern                  | DMD          | `got_100h`, `got_101h`, `got_102h` + 22 more         |             |       |
+| KISS                                           | 2015 | Stern                  | DMD          | `kiss15_102`, `kiss15_102h`, `kiss15_103` + 13 more  |             |       |
+| Whoa Nellie / PBR                              | 2015 | Stern                  | Reels        | `wnbjm_151`, `wnbjm_152`, `wnbjm_155` + 4 more       |             |       |
+| WrestleMania                                   | 2015 | Stern                  | DMD          | `wwe_117`, `wwe_119`, `wwe_119h` + 7 more            |             |       |
+| Domino's Spectacular Pinball Adventure         | 2016 | Spooky Pinball         | DMD          | `dominos_005`, `dominos_006`                         | yes         |       |
+| Ghostbusters                                   | 2016 | Stern                  | DMD          | `gbust_104`, `gbust_105`, `gbust_105h` + 11 more     |             |       |
+| Rob Zombie's Spookshow International           | 2016 | Spooky Pinball         | DMD          | `rzspook_019`, `rzspook_026`                         | yes         |       |
 | The Jetsons                                    | 2017 | Spooky Pinball         | DMD          | `jetsons_004`                                        | yes         |       |
+| Heavy Metal                                    | 2020 | Stern                  | DMD          | `heavym20_102`                                       |             |       |
 
 ## Partially working (31)
 
@@ -669,16 +681,14 @@ regional variant or a prototype is at fault while the production ROMs are fine.
 | Congo                     | 1995 | Williams     | DMD          | `congo_11`, `congo_13`, `congo_20` + 2 more   | preliminary | imperfect sound in `congo_20s10k`; 4 other revisions clean        |
 | Revenge From Mars         | 1999 | Bally        | CGA          | `rfm_010`, `rfm_070`, `rfm_071` + 33 more     |             | does not run in `rfm_121`; 35 other revisions clean               |
 
-## Emulated but not working (1)
+## Emulated but not working (0)
 
 A driver exists and the ROMs are known, but every ROM set is marked `GAME_NOT_WORKING`: it
 does not boot or does not play.
 
-| Machine | Year | Manufacturer | Display      | PinMAME ROM sets | Simulator | Notes        |
-| ------- | ---: | ------------ | ------------ | ---------------- | --------- | ------------ |
-| 4X4     | 1983 | Atari        | Alphanumeric | `fourx4`         |           | does not run |
+_None._
 
-## Not emulated (97)
+## Not emulated (143)
 
 No driver. These machines are old enough to be in scope, so they are the candidates for
 future work.
@@ -739,6 +749,7 @@ future work.
 | Jolly Joker                                 | 1979 | Mondialmatic              | Alphanumeric |
 | Super Tris                                  | 1979 | C.E.A.                    | Alphanumeric |
 | The Best Jump                               | 1979 | Mondialmatic              | Alphanumeric |
+| Aliens & Women                              | 1980 | BEM                       | Alphanumeric |
 | Asteroid Killer                             | 1980 | Universal                 | CGA          |
 | Bronco / Mustang                            | 1980 | Fliperbol                 | Alphanumeric |
 | Circus                                      | 1980 | Brunswick                 | Alphanumeric |
@@ -748,15 +759,14 @@ future work.
 | Invader Ball                                | 1980 | Red Baron Amusements      | CGA          |
 | Monza                                       | 1980 | Atari                     | Alphanumeric |
 | The Hunter                                  | 1980 | Bell Coin Matic           | Alphanumeric |
+| Urania                                      | 1980 | BEM                       | Alphanumeric |
 | White Shark                                 | 1980 | Bell Coin Matic           | Alphanumeric |
 | Neutron Star                                | 1981 | Atari                     | Alphanumeric |
 | Diana                                       | 1982 | Rowamet                   | Alphanumeric |
-| Genesis                                     | 1982 | Elbos                     | Alphanumeric |
 | Tiger Woman                                 | 1982 | I.D.I.                    | Alphanumeric |
 | Valkyrie                                    | 1982 | Jeutel                    | Alphanumeric |
 | Vulcan IV                                   | 1982 | Rowamet                   | Alphanumeric |
 | Sky Warrior                                 | 1983 | I.D.I.                    | Alphanumeric |
-| Apocalypse Now                              | 1985 | Jeutel                    | Alphanumeric |
 | Nosferatu                                   | 1985 | Achille and Chalvignac    | Alphanumeric |
 | Evolution                                   | 1986 | Jeutel                    | Alphanumeric |
 | Out Law                                     | 1986 | ManilaMatic               | Alphanumeric |
@@ -770,78 +780,71 @@ future work.
 | Vacation America                            | 2003 | Chicago Coin              | Alphanumeric |
 | King of Diamonds                            | 2010 | Retro Pinball             | Reels        |
 | New Canasta                                 | 2010 | Marsa Play                | LCD          |
-| Transformers The Pin                        | 2012 | Stern                     | Alphanumeric |
 | Predator                                    | 2013 | Skit-B Pinball            | DMD          |
 | The Wizard of Oz                            | 2013 | Jersey Jack Pinball       | LCD          |
 | Captain Nemo                                | 2015 | Quetzal Pinball           | LCD          |
 | Full Throttle                               | 2015 | Heighway Pinball          | LCD          |
-| Game of Thrones                             | 2015 | Stern                     | DMD          |
-| KISS                                        | 2015 | Stern                     | DMD          |
 | The Big Lebowski                            | 2015 | Dutch Pinball             | LCD          |
 | The Hobbit                                  | 2015 | Jersey Jack Pinball       | LCD          |
-| Whoa Nellie / PBR                           | 2015 | Stern                     | Reels        |
 | Wrath of Olympus                            | 2015 | Riot Pinball              | DMD          |
-| WrestleMania                                | 2015 | Stern                     | DMD          |
+| Alien                                       | 2016 | Heighway Pinball          | LCD          |
+| Batman 66                                   | 2016 | Stern                     | LCD          |
+| Spider-Man (Home Edition)                   | 2016 | Stern                     | DMD          |
+| Aerosmith                                   | 2017 | Stern                     | LCD          |
+| Barnyard                                    | 2017 | Multimorphic              | LCD          |
+| Cannon Lagoon                               | 2017 | Multimorphic              | LCD          |
+| Dialed In!                                  | 2017 | Jersey Jack Pinball       | LCD          |
+| Guardians of the Galaxy                     | 2017 | Stern                     | LCD          |
+| Houdini: Master of Mystery                  | 2017 | American Pinball          | LCD          |
+| Lexy Lightspeed - Escape From Earth         | 2017 | Multimorphic              | LCD          |
+| Lexy Lightspeed – Secret Agent Showdown     | 2017 | Multimorphic              | LCD          |
+| Magic Girl                                  | 2017 | Zidware                   | LCD          |
+| Star Wars                                   | 2017 | Stern                     | LCD          |
+| Total Nuclear Annihilation                  | 2017 | Spooky Pinball            | LCD          |
+| Alice Cooper's Nightmare Castle             | 2018 | Spooky Pinball            | LCD          |
+| Beatles                                     | 2018 | Stern                     | LCD          |
+| Cosmic Cart Racing                          | 2018 | Multimorphic              | LCD          |
+| Deadpool                                    | 2018 | Stern                     | LCD          |
+| Grand Slam Rally                            | 2018 | Multimorphic              | LCD          |
+| Iron Maiden: Legacy of the Beast            | 2018 | Stern                     | LCD          |
+| Oktoberfest                                 | 2018 | American Pinball          | LCD          |
+| Pirates of the Caribbean                    | 2018 | Jersey Jack Pinball       | LCD          |
+| Supreme x Stern                             | 2018 | Stern                     | DMD          |
+| The Mafia                                   | 2018 | Team Pinball              | LCD          |
+| Thunderbirds                                | 2018 | Homepin                   | DMD          |
+| Black Knight: Sword of Rage                 | 2019 | Stern                     | LCD          |
+| Cosmic Carnival                             | 2019 | Suncoast Pinball          | LCD          |
+| Elvira's House of Horrors                   | 2019 | Stern                     | LCD          |
+| Hoopin' It Up                               | 2019 | Multimorphic              | LCD          |
+| Jurassic Park                               | 2019 | Stern                     | LCD          |
+| Retro Atomic Zombie Adventureland           | 2019 | deeproot                  | LCD          |
+| Rick and Morty                              | 2019 | Spooky Pinball            | LCD          |
+| Star Wars (Home Edition)                    | 2019 | Stern                     | LCD          |
+| Stranger Things                             | 2019 | Stern                     | LCD          |
+| Super Canasta                               | 2019 | Quetzal Pinball           | LCD          |
+| Super Panic Ball                            | 2019 | Bandai Namco              | Alphanumeric |
+| The Flip Side                               | 2019 | American Girl             | Alphanumeric |
+| The Munsters                                | 2019 | Stern                     | LCD          |
+| Tokyo Perfect Drift                         | 2019 | Quetzal Pinball           | LCD          |
+| Willy Wonka & The Chocolate Factory         | 2019 | Jersey Jack Pinball       | LCD          |
+| Avengers: Infinity Quest                    | 2020 | Stern                     | LCD          |
+| Celts                                       | 2020 | Haggis Pinball            | LCD          |
+| Guns N' Roses                               | 2020 | Jersey Jack Pinball       | LCD          |
+| Heist                                       | 2020 | Multimorphic              | LCD          |
+| Hot Wheels                                  | 2020 | American Pinball          | LCD          |
+| Led Zeppelin                                | 2020 | Stern                     | LCD          |
+| Legends of Valhalla                         | 2020 | Riot Pinball              | LCD          |
+| Ranger in the Ruins                         | 2020 | For Amusement Only Games  | LCD          |
+| ROCs                                        | 2020 | Multimorphic              | LCD          |
+| Shoot 'n Scoot                              | 2020 | Multimorphic              | LCD          |
+| Teenage Mutant Ninja Turtles                | 2020 | Stern                     | LCD          |
 
-## Not emulated — released recently (129)
+## Not emulated — released recently (80)
 
 No driver, and not expected to get one soon: see the note on end-of-life machines above.
 
 | Machine                                           | Year | Manufacturer             | Display      |
 | ------------------------------------------------- | ---: | ------------------------ | ------------ |
-| Alien                                             | 2016 | Heighway Pinball         | LCD          |
-| Batman 66                                         | 2016 | Stern                    | LCD          |
-| Ghostbusters                                      | 2016 | Stern                    | DMD          |
-| Spider-Man (Home Edition)                         | 2016 | Stern                    | DMD          |
-| Aerosmith                                         | 2017 | Stern                    | LCD          |
-| Barnyard                                          | 2017 | Multimorphic             | LCD          |
-| Cannon Lagoon                                     | 2017 | Multimorphic             | LCD          |
-| Dialed In!                                        | 2017 | Jersey Jack Pinball      | LCD          |
-| Guardians of the Galaxy                           | 2017 | Stern                    | LCD          |
-| Houdini: Master of Mystery                        | 2017 | American Pinball         | LCD          |
-| Lexy Lightspeed - Escape From Earth               | 2017 | Multimorphic             | LCD          |
-| Lexy Lightspeed – Secret Agent Showdown           | 2017 | Multimorphic             | LCD          |
-| Magic Girl                                        | 2017 | Zidware                  | LCD          |
-| Star Wars                                         | 2017 | Stern                    | LCD          |
-| Total Nuclear Annihilation                        | 2017 | Spooky Pinball           | LCD          |
-| Alice Cooper's Nightmare Castle                   | 2018 | Spooky Pinball           | LCD          |
-| Beatles                                           | 2018 | Stern                    | LCD          |
-| Cosmic Cart Racing                                | 2018 | Multimorphic             | LCD          |
-| Deadpool                                          | 2018 | Stern                    | LCD          |
-| Grand Slam Rally                                  | 2018 | Multimorphic             | LCD          |
-| Iron Maiden: Legacy of the Beast                  | 2018 | Stern                    | LCD          |
-| Oktoberfest                                       | 2018 | American Pinball         | LCD          |
-| Pirates of the Caribbean                          | 2018 | Jersey Jack Pinball      | LCD          |
-| Supreme x Stern                                   | 2018 | Stern                    | DMD          |
-| The Mafia                                         | 2018 | Team Pinball             | LCD          |
-| Thunderbirds                                      | 2018 | Homepin                  | DMD          |
-| Black Knight: Sword of Rage                       | 2019 | Stern                    | LCD          |
-| Cosmic Carnival                                   | 2019 | Suncoast Pinball         | LCD          |
-| Elvira's House of Horrors                         | 2019 | Stern                    | LCD          |
-| Hoopin' It Up                                     | 2019 | Multimorphic             | LCD          |
-| Jurassic Park                                     | 2019 | Stern                    | LCD          |
-| Retro Atomic Zombie Adventureland                 | 2019 | deeproot                 | LCD          |
-| Rick and Morty                                    | 2019 | Spooky Pinball           | LCD          |
-| Star Wars (Home Edition)                          | 2019 | Stern                    | LCD          |
-| Stranger Things                                   | 2019 | Stern                    | LCD          |
-| Super Canasta                                     | 2019 | Quetzal Pinball          | LCD          |
-| Super Panic Ball                                  | 2019 | Bandai Namco             | Alphanumeric |
-| The Flip Side                                     | 2019 | American Girl            | Alphanumeric |
-| The Munsters                                      | 2019 | Stern                    | LCD          |
-| Tokyo Perfect Drift                               | 2019 | Quetzal Pinball          | LCD          |
-| Willy Wonka & The Chocolate Factory               | 2019 | Jersey Jack Pinball      | LCD          |
-| Avengers: Infinity Quest                          | 2020 | Stern                    | LCD          |
-| Celts                                             | 2020 | Haggis Pinball           | LCD          |
-| Guns N' Roses                                     | 2020 | Jersey Jack Pinball      | LCD          |
-| Heavy Metal                                       | 2020 | Stern                    | DMD          |
-| Heist                                             | 2020 | Multimorphic             | LCD          |
-| Hot Wheels                                        | 2020 | American Pinball         | LCD          |
-| Led Zeppelin                                      | 2020 | Stern                    | LCD          |
-| Legends of Valhalla                               | 2020 | Riot Pinball             | LCD          |
-| Ranger in the Ruins                               | 2020 | For Amusement Only Games | LCD          |
-| ROCs                                              | 2020 | Multimorphic             | LCD          |
-| Shoot 'n Scoot                                    | 2020 | Multimorphic             | LCD          |
-| Teenage Mutant Ninja Turtles                      | 2020 | Stern                    | LCD          |
 | Godzilla                                          | 2021 | Stern                    | LCD          |
 | Halloween                                         | 2021 | Spooky Pinball           | LCD          |
 | Heads Up!                                         | 2021 | Multimorphic             | LCD          |
@@ -907,21 +910,25 @@ No driver, and not expected to get one soon: see the note on end-of-life machine
 | Star Wars: Fall of the Empire                     | 2025 | Stern                    | LCD          |
 | The Walking Dead Remastered                       | 2025 | Stern                    | LCD          |
 | Winchester Mystery House                          | 2025 | Barrels of Fun           | LCD          |
+| AC/DC Remastered                                  | 2026 | Stern                    | LCD          |
 | Bon Jovi                                          | 2026 | Barrels of Fun           | LCD          |
 | Carni-Ball Night                                  | 2026 | Deluxia Studios          | LCD          |
 | Dungeon Crawler Carl                              | 2026 | Multimorphic             | LCD          |
 | Ender's Game                                      | 2026 | Multimorphic             | LCD          |
 | Fallout                                           | 2026 | Stern                    | LCD          |
+| Lost in Space                                     | 2026 | Vector Pinball           | Alphanumeric |
+| Ned Kelly                                         | 2026 | Vector Pinball           | Alphanumeric |
 | Pokémon                                           | 2026 | Stern                    | LCD          |
 | Sonic the Hedgehog                                | 2026 | Jersey Jack Pinball      | LCD          |
 | Teenage Mutant Ninja Turtles: Battle in the Sewer | 2026 | Wonderland Amusements    | LCD          |
 | The 3 Musketeers                                  | 2026 | HEXA Pinball             | LCD          |
+| The Goonies                                       | 2026 | Spooky Pinball           | LCD          |
 | Transformers: More Than Meets the Eye             | 2026 | Stern                    | LCD          |
 | Yukon Yeti                                        | 2026 | Turner Pinball           | LCD          |
 
 ## Appendix: driver entries with no machine
 
-### ROM sets that matched nothing (147)
+### ROM sets that matched nothing (148)
 
 Driver entries that matched no solid state OPDB title. Most are prototypes, test fixtures
 and regional machines OPDB does not carry. The rest are matching failures: add them to
@@ -1044,6 +1051,7 @@ and regional machines OPDB does not carry. The rest are matching failures: add t
 | `bubba`            | Bubba the Redneck Werewolf (Hollywood Heat unofficial MOD)     | 2017 | HauntFreaks               | `src/wpc/gts80games.c`       |
 | `beachbms`         | Beach Bums (Hollywood Heat unofficial MOD)                     | 2018 | watacaractr               | `src/wpc/gts80games.c`       |
 | `clash`            | Clash, The (Rock Encore unofficial MOD)                        | 2018 | Onevox                    | `src/wpc/gts80games.c`       |
+| `supreme_101`      | Supreme (1.01.0)                                               | 2018 | Stern                     | `src/wpc/spike1.c`           |
 | `scotest8`         | Scott's Test ROM (version 8)                                   | 2019 | Scott Charles             | `src/wpc/by35games.c`        |
 | `tomjerry`         | Tom & Jerry (Hollywood Heat unofficial MOD)                    | 2019 | watacaractr               | `src/wpc/gts80games.c`       |
 | `che_cho`          | Cheech & Chong: Road-Trip'pin (Harley-Davidson unofficial MOD) | 2021 | Bally/watacaractr         | `src/wpc/sims/wpc/full/hd.c` |
@@ -1146,8 +1154,8 @@ scripts/gen_supported_machines.py
 
 The script reads a cached copy of OPDB and re-downloads only with `--refresh`; `--check`
 fails if this file is out of date. Machine data comes from the OPDB snapshot of
-**2026-10-15**; driver data from `src/wpc` at the commit this file was generated from, on
-**2026-10-15**.
+**2026-11-30**; driver data from `src/wpc` at the commit this file was generated from, on
+**2026-11-30**.
 
 A machine is one OPDB *group*, so a title and its remakes are one row, dated and credited
 to the original. Its status is that of the *worst* of its ROM sets, so "fully working"

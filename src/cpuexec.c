@@ -214,6 +214,7 @@ static double perfect_interleave;
 
 // PinMame: time fence global offset
 volatile double time_fence_global_offset = 0.0;
+void (*cpu_publish_outputs)(int force) = NULL;
 
 // PinMAME: while nonzero, the external time fence is IGNORED. Set by the OSD for the duration of the FastFrames measurement window
 // (unthrottled startup frames, see the OSD's render_frame/update_timing), so raw emulation speed can be measured even while a host (VPX) drives fences.
@@ -440,8 +441,12 @@ void cpu_run(void)
 			profiler_mark(PROFILER_EXTRA);
 
 #ifdef REMOTE_DEBUG
-			/* Tiny gap to allow HTTP thread to grab the lock */
-			usleep(1); 
+			/* Tiny gap to allow HTTP thread to grab the lock. Only when it is
+			   waiting for it: a usleep(1) sleeps ~50 us or more, and machines
+			   with many timeslices per second (e.g. a 16 kHz ADPCM VCLK timer)
+			   otherwise lose half their speed. */
+			if (remote_debug_lock_wanted())
+				usleep(1);
 #endif
 			/* if we have a load/save scheduled, handle it */
 			if (loadsave_schedule != LOADSAVE_NONE)
@@ -962,6 +967,19 @@ void time_fence_exit()
 #else
 
 #include <semaphore.h>
+#include <time.h>
+// sem_timedwait's deadline is on CLOCK_REALTIME, so a step back of the wall clock (e.g. NTP, a cabinet
+// without a clock battery) would lengthen the wait by the step. sem_clockwait takes the deadline
+// on CLOCK_MONOTONIC (glibc 2.30+, Android API 30+); elsewhere (musl) the wait stays on CLOCK_REALTIME
+#if (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 30))) || (defined(__ANDROID_API__) && __ANDROID_API__ >= 30)
+ #define TIME_FENCE_MONOTONIC 1
+ #if defined(__GLIBC__) && !defined(__USE_GNU)
+  // glibc only declares it under _GNU_SOURCE
+  extern int sem_clockwait(sem_t *sem, clockid_t clock, const struct timespec *abstime);
+ #endif
+#else
+ #define TIME_FENCE_MONOTONIC 0
+#endif
 static sem_t time_fence_semaphore;
 static int time_fence_initialized = 0;
 static int max(int a, int b)
@@ -988,11 +1006,21 @@ void time_fence_post()
 
 int time_fence_wait(double secs)
 {
-	int ns = max((int)ceil(secs * 1000000000.), 1);
-	struct timespec wait_length;
-	wait_length.tv_sec = 0ul;
-	wait_length.tv_nsec = ns;
-	return time_fence_is_supported() && (sem_timedwait(&time_fence_semaphore, &wait_length) == 0);
+	// sem_clockwait and sem_timedwait take an absolute deadline, not a duration
+	struct timespec deadline;
+#if TIME_FENCE_MONOTONIC
+	clock_gettime(CLOCK_MONOTONIC, &deadline);
+#else
+	clock_gettime(CLOCK_REALTIME, &deadline);
+#endif
+	const long long ns = (long long)deadline.tv_nsec + (long long)max((int)ceil(secs * 1000000000.), 1);
+	deadline.tv_sec += (time_t)(ns / 1000000000LL);
+	deadline.tv_nsec = (long)(ns % 1000000000LL);
+#if TIME_FENCE_MONOTONIC
+	return time_fence_is_supported() && (sem_clockwait(&time_fence_semaphore, CLOCK_MONOTONIC, &deadline) == 0);
+#else
+	return time_fence_is_supported() && (sem_timedwait(&time_fence_semaphore, &deadline) == 0);
+#endif
 }
 
 void time_fence_exit()
@@ -1032,6 +1060,10 @@ static void cpu_timeslice(void)
 			return;
 	}
 #endif
+	// keep the PWM/physical outputs the clients read up to date (rate limited)
+	if (cpu_publish_outputs)
+		cpu_publish_outputs(0);
+
 #if defined(VPINMAME)
 	// Continuously pump message loop, otherwise it creates stutters between COM server and client (VPinMAME locks VPX scripts until message are processed)
 	// It also causes a deadlock if using a TimeFence since messages are normally processed by a CPU callback that may not happen depending on the TimeFence.
@@ -1053,6 +1085,9 @@ static void cpu_timeslice(void)
 			extern void libpinmame_drain_pending_writes(void);
 			libpinmame_drain_pending_writes();
 #endif
+			// client sees the outputs as they are when the emulation stops here
+			if (cpu_publish_outputs)
+				cpu_publish_outputs(1);
 			if (now - options.time_fence - time_fence_global_offset >= 1.0)
 			{
 				// We are ahead by a large amount: realign external clock
@@ -1821,6 +1856,8 @@ static void cpu_firstvblankcallback(int param)
 
 static void cpu_synccallback(int param)
 {
+	if (cpu_publish_outputs) // client sees the outputs as they are while the throttle waits
+		cpu_publish_outputs(1);
 	throttle_speed_part(LOW_LATENCY_THROTTLE_PARTS-sync_countdown, LOW_LATENCY_THROTTLE_PARTS);
 	if(!--sync_countdown)
 		timer_adjust(sync_timer, TIME_NEVER, 0, TIME_NEVER);
@@ -1871,6 +1908,10 @@ static void cpu_vblankcallback(int param)
 	/* is it a real VBLANK? */
 	if (!--vblank_countdown)
 	{
+		/* once per frame, before the screen update and its throttle: client sees the outputs as they are while it waits */
+		if (cpu_publish_outputs)
+			cpu_publish_outputs(1);
+
 		/* do we update the screen now? */
 		if (!(Machine->drv->video_attributes & VIDEO_UPDATE_AFTER_VBLANK))
 			time_to_quit = updatescreen();

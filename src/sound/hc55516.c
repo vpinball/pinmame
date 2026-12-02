@@ -492,8 +492,11 @@ struct hc55516_data
 	// out of libsamplerate here.  This is a circular buffer.
 	struct
 	{
-		// PCM samples, scaled to HC55516 simulated voltage output level
-		float pcm[1000];
+		// PCM samples, scaled to HC55516 simulated voltage output level.
+		// hc55516_update() converts a whole run of bits at once, about a frame
+		// plus work_ahead: ~920 samples at 48kHz, ~1840 at 96kHz (60 fps).
+		// When full, the oldest samples are dropped, so we leave plenty of room
+		float pcm[4096];
 
 		// Read/write indices.  The buffer is empty when read == write.
 		int read;
@@ -1272,7 +1275,7 @@ int hc55516_sh_start(const struct MachineSound *msound)
 		float sd_in[32], sd_out[128];
 		int j;
 
-		// reset the chip struct
+		// reset the chip struct (hc55516_sh_stop freed its resampler)
 		memset(chip, 0, sizeof(*chip));
 
 		// Set up the chip bit processor implementation
@@ -1401,4 +1404,26 @@ int hc55516_sh_start(const struct MachineSound *msound)
 
 	/* success */
 	return 0;
+}
+
+//
+// Stop the HC55516 emulation: free the resamplers (and close the log files)
+//
+void hc55516_sh_stop(void)
+{
+	int i;
+	for (i = 0; i < MAX_HC55516; i++)
+		if (hc55516[i].resample_state != NULL)
+			hc55516[i].resample_state = src_delete(hc55516[i].resample_state);
+
+#ifdef LOG_SAMPLE_RATE
+	if (sample_log_fp != NULL)
+		fclose(sample_log_fp);
+	sample_log_fp = NULL;
+#endif
+#ifdef LOG_DYN_RANGE
+	if (dynrange_log_fp != NULL)
+		fclose(dynrange_log_fp);
+	dynrange_log_fp = NULL;
+#endif
 }

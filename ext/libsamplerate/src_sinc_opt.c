@@ -22,15 +22,26 @@
  #if (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64) || defined(__ia64__) || defined(__x86_64__)
   #include <xmmintrin.h>
   #include <emmintrin.h>
+  #define mm_srai_epi32(a, imm)    _mm_srai_epi32(a, imm)
+  #define mm_shuffle_ps_2020(a, b) _mm_shuffle_ps(a, b, _MM_SHUFFLE(2, 0, 2, 0))
+  #define mm_shuffle_ps_3131(a, b) _mm_shuffle_ps(a, b, _MM_SHUFFLE(3, 1, 3, 1))
+  #define mm_reverse_ps(a)         _mm_shuffle_ps(a, a, _MM_SHUFFLE(0, 1, 2, 3))
  #else // Arm Neon
   #include <stdint.h>
   #include "../sse2neon.h"
+  // NEON for the shift and shuffles with an immediate: sse2neon has them as C++ lambdas on MSVC, and its generic shuffle is a switch
+  #define mm_srai_epi32(a, imm)    vreinterpretq_m128i_s32(vshrq_n_s32(vreinterpretq_s32_m128i(a), (imm)))
+  #define mm_shuffle_ps_2020(a, b) vreinterpretq_m128_f32(vuzpq_f32(vreinterpretq_f32_m128(a), vreinterpretq_f32_m128(b)).val[0])
+  #define mm_shuffle_ps_3131(a, b) vreinterpretq_m128_f32(vuzpq_f32(vreinterpretq_f32_m128(a), vreinterpretq_f32_m128(b)).val[1])
+  #define mm_reverse_ps(a)         vreinterpretq_m128_f32(vrev64q_f32(vcombine_f32(vget_high_f32(vreinterpretq_f32_m128(a)), vget_low_f32(vreinterpretq_f32_m128(a)))))
  #endif
  #if defined(__SSE3__) || defined(__AVX__)
   #include <pmmintrin.h> // for _mm_hadd_ps
  #endif
- #if !defined(_MSC_VER) || !defined(_WIN32) || defined(__clang__)
-     typedef union __attribute__ ((aligned (16))) Windows__m128i
+ #if defined(_MSC_VER) && !defined(__clang__) && (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
+     #define USE_WINDOWS_CODE // MSVC's x86 __m128i is a union with m128i_i8 etc.
+ #else
+     typedef union Windows__m128i // 16-byte aligned by its __m128i member
      {
          __m128i m128i;
          int8_t m128i_i8[16];
@@ -42,8 +53,6 @@
          unsigned int m128i_u32[4];
          uint64_t m128i_u64[2];
      } Windows__m128i;
- #else
-     #define USE_WINDOWS_CODE
  #endif
 #endif
 
@@ -390,14 +399,14 @@ calc_output_single (SINC_FILTER *filter, const increment_t increment, const incr
 #ifdef USE_WINDOWS_CODE
 		indx = _mm_srai_epi32(indx, SHIFT_BITS);
 #else
-		indx.m128i = _mm_srai_epi32(indx.m128i, SHIFT_BITS);
+		indx.m128i = mm_srai_epi32(indx.m128i, SHIFT_BITS);
 #endif
 
 		icoeff0 = _mm_loadh_pi(_mm_loadl_pi(icoeff0, (__m64*)(coeffs + indx.m128i_i32[0])), (__m64*)(coeffs + indx.m128i_i32[1]));
 		icoeff2 = _mm_loadh_pi(_mm_loadl_pi(icoeff2, (__m64*)(coeffs + indx.m128i_i32[2])), (__m64*)(coeffs + indx.m128i_i32[3]));
 
-		icoeff   = _mm_shuffle_ps(icoeff0, icoeff2, _MM_SHUFFLE(2, 0, 2, 0));
-		icoeffp1 = _mm_shuffle_ps(icoeff0, icoeff2, _MM_SHUFFLE(3, 1, 3, 1));
+		icoeff   = mm_shuffle_ps_2020(icoeff0, icoeff2);
+		icoeffp1 = mm_shuffle_ps_3131(icoeff0, icoeff2);
 
 		icoeffd = _mm_sub_ps(icoeffp1, icoeff);
 		fraction = _mm_mul_ps(_mm_cvtepi32_ps(fractioni), _mm_set1_ps((float)INV_FP_ONE));
@@ -450,21 +459,21 @@ calc_output_single (SINC_FILTER *filter, const increment_t increment, const incr
 #ifdef USE_WINDOWS_CODE
 		indx = _mm_srai_epi32(indx, SHIFT_BITS);
 #else
-		indx.m128i = _mm_srai_epi32(indx.m128i, SHIFT_BITS);
+		indx.m128i = mm_srai_epi32(indx.m128i, SHIFT_BITS);
 #endif
 
 		icoeff0 = _mm_loadh_pi(_mm_loadl_pi(icoeff0, (__m64*)(coeffs + indx.m128i_i32[0])), (__m64*)(coeffs + indx.m128i_i32[1]));
 		icoeff2 = _mm_loadh_pi(_mm_loadl_pi(icoeff2, (__m64*)(coeffs + indx.m128i_i32[2])), (__m64*)(coeffs + indx.m128i_i32[3]));
 
-		icoeff = _mm_shuffle_ps(icoeff0, icoeff2, _MM_SHUFFLE(2, 0, 2, 0));
-		icoeffp1 = _mm_shuffle_ps(icoeff0, icoeff2, _MM_SHUFFLE(3, 1, 3, 1));
+		icoeff = mm_shuffle_ps_2020(icoeff0, icoeff2);
+		icoeffp1 = mm_shuffle_ps_3131(icoeff0, icoeff2);
 
 		icoeffd = _mm_sub_ps(icoeffp1, icoeff);
 		fraction = _mm_mul_ps(_mm_cvtepi32_ps(fractioni), _mm_set1_ps((float)INV_FP_ONE));
 		icoeff = _mm_add_ps(icoeff, _mm_mul_ps(icoeffd, fraction));
 
 		data = _mm_loadu_ps(buffer + (data_index - 3));
-		right128 = _mm_add_ps(right128,_mm_mul_ps(icoeff, _mm_shuffle_ps(data,data,_MM_SHUFFLE(0,1,2,3))));
+		right128 = _mm_add_ps(right128,_mm_mul_ps(icoeff, mm_reverse_ps(data)));
 
 		data_index -= 4;
 		filter_index -= increment * 4;

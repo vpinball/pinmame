@@ -18,7 +18,7 @@
 #if (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64) || defined(__ia64__) || defined(__x86_64__)
  #define SSE_DISPLAY_OPT
  #include <emmintrin.h>
-#elif (defined(_M_ARM) || defined(_M_ARM64) || defined(__arm__) || defined(__arm64__) || defined(__aarch64__)) && (!defined(__ARM_ARCH) || __ARM_ARCH >= 7) && (!defined(_MSC_VER) || defined(__clang__)) //!! disable sse2neon if MSVC&non-clang
+#elif (defined(_M_ARM) || defined(_M_ARM64) || defined(__arm__) || defined(__arm64__) || defined(__aarch64__)) && (!defined(__ARM_ARCH) || __ARM_ARCH >= 7)
  #define SSE_DISPLAY_OPT // uses sse2neon then
  #include "../../ext/sse2neon.h"
 #else
@@ -39,6 +39,7 @@ extern "C" {
 #include "video.h"
 #include "audit.h"
 #include "mech.h"
+#include "snd_cmd.h"
 #include "memory.h"
 
 extern int throttle;
@@ -58,11 +59,14 @@ char g_szGameName[256] = {}; // String containing requested game name (may be di
 // machine stop). The API only touches the emulation in state 1, under a shared lock of _stateMutex: the game thread
 // takes it exclusively to change the state, so it can't leave state 1 (and tear down) while an API call is in flight
 static std::atomic<int> _isRunning = 0;
+static char _recordName[256] = {};   // PinmameSetRecord()
+static char _playbackName[256] = {}; // PinmameSetPlayback()
 static std::shared_mutex _stateMutex;
 static inline bool IsEmulationRunning() { return _isRunning == 1; }
 static int _timeToQuit = 0;
 static PinmameConfig* _p_Config = nullptr;
 static std::thread* _p_gameThread = nullptr;
+static std::atomic<std::thread::id> _gameThreadId; // set by the game thread itself, so it is valid before PinmameRun stores _p_gameThread
 static void* _p_userData = nullptr;
 
 static char _aliasFromFile[50];
@@ -286,6 +290,7 @@ static struct MsgLocals
    std::unique_ptr<PinballPlugin::Controller::CtrlItemProvider<DisplaySrcId>> displayProvider;
 
    unsigned int onAudioCmdId;
+   unsigned int onAudioLegacyCmdId;
    unsigned int onAudioUpdateId;
    unsigned int nAudioChannels;
    std::unique_ptr<AudioUpdateMsg> audioUpdate;
@@ -326,7 +331,9 @@ static char* ComposePath(const char* const path, const char* const file)
 	char* const newPath = (char*)malloc(pathLength + fileLength + 4);
 
 	strcpy(newPath, path);
-	strcpy(newPath + pathLength, file);
+	if (pathLength > 0 && path[pathLength - 1] != '/' && path[pathLength - 1] != '\\')
+		strcat(newPath, "/");
+	strcat(newPath, file);
 	return newPath;
 }
 
@@ -381,9 +388,12 @@ static const char* CheckGameAlias(const char* const romName)
 
 			char* token = strtok(line, ", ");
 
-			if (!strcasecmp(token, romName))
+			if (token && !strcasecmp(token, romName))
 			{
-				strcpy(_aliasFromFile,  strtok(nullptr, " ,\r\n#;'"));
+				const char* const alias = strtok(nullptr, " ,\r\n#;'");
+				if (!alias)
+					continue;
+				strcpy(_aliasFromFile, alias);
 				fclose(file);
 				return _aliasFromFile;
 			}
@@ -442,6 +452,9 @@ static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bit
 	const int height = pDisplay->layout.height; // layout->start
 	const int width = pDisplay->layout.width; // layout->length
 	const int rotation = (pDisplay->layout.type & PINMAME_DISPLAY_TYPE_VIDEO_ROT90) ? 1 : 0;
+	/* where the layout puts the display on the screen: a video display need not be the only one
+	   (Stern SPIKE 1 draws its LCD insert below the DMD) */
+	const int top = pDisplay->layout.top, left = pDisplay->layout.left;
 	const int incr = (rotation == 0) ? 3 : ((rotation == 1) ? height*3 : -height*3);
 	/* A VIDEO_RGB_DIRECT screen holds packed colour, not palette indices - reading it through
 	   palette_get_color() gives nonsense, and for a 15 bpp bitmap the index runs up to 0x7fff,
@@ -458,7 +471,7 @@ static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bit
 		assert(direct && (depth == 15) && (rotation == 0));
 		unsigned int changed = 0; /* Accumulated bitwise so that the comparison stays branch free */
 		for (int y = 0; y < height; y++) {
-			const UINT16* __restrict const src = (const UINT16*)p_bitmap->line[y];
+			const UINT16* __restrict const src = (const UINT16*)p_bitmap->line[top + y] + left;
 			UINT16* __restrict const row = (UINT16*)dst + (size_t)y * width;
 			int x = 0;
 #if defined(SSE_DISPLAY_OPT)
@@ -490,13 +503,13 @@ static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bit
 		for (int x = 0; x < width; x++,pos+=incr) {
 			UINT8 r,g,b;
 			if (direct) {
-				const UINT32 c = p_bitmap->read(p_bitmap, x, y);
+				const UINT32 c = p_bitmap->read(p_bitmap, left + x, top + y);
 				if (depth == 32) { r = (c >> 16) & 0xff; g = (c >> 8) & 0xff; b = c & 0xff; } //!! b & r positions correct?
 				else if (depth == 16) { r = ExpandChannel5To8((c >> 11) & 0x1f); g = ExpandChannel6To8((c >> 5) & 0x3f); b = ExpandChannel5To8(c & 0x1f); } // RGB565
 				else                  { r = ExpandChannel5To8((c >> 10) & 0x1f); g = ExpandChannel5To8((c >> 5) & 0x1f); b = ExpandChannel5To8(c & 0x1f); } // RGB555
 			}
 			else
-				palette_get_color(p_bitmap->read(p_bitmap, /*cliprect->min_x +*/ x, /*cliprect->min_y +*/ y), &r, &g, &b);
+				palette_get_color(p_bitmap->read(p_bitmap, left + x, top + y), &r, &g, &b);
 			diff |= (dst[pos] != r || dst[pos + 1] != g || dst[pos + 2] != b);
 			dst[pos    ] = r;
 			dst[pos + 1] = g;
@@ -598,6 +611,9 @@ extern "C" int osd_start_audio_stream(const int stereo)
 {
    msgLocals.nAudioChannels = stereo ? 2 : 1;
 
+   // float output skips the mixer's INT16 conversion (no clipping at full scale, no dither)
+   mixer_set_float_output(_p_Config->audioFormat == PINMAME_AUDIO_FORMAT_FLOAT);
+
    if (msgLocals.msgApi != nullptr)
    {
       // Number of samples per frame supported by the output, which we suppose to be the default of the machine
@@ -629,7 +645,13 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
 {
    if (msgLocals.registered)
    {
+      // Sound disabled (sample rate 0): nothing to stream. Sending empty 0 Hz updates makes the host
+      // try (and fail) to open an audio stream on every frame.
+      if (Machine->sample_rate == 0)
+         return 0;
+
       const int samplesThisFrame = mixer_samples_this_frame();
+      const bool isFloat = _p_Config->audioFormat == PINMAME_AUDIO_FORMAT_FLOAT;
 
       // Data are only valid in the context of the call, we need to copy the data to feed them on the message thread.
       AudioUpdateMsg* audioUpdate = new AudioUpdateMsg();
@@ -637,11 +659,11 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
       audioUpdate->sourceId = { msgLocals.endpointId, 0 }; // Source is always tied to endpoint
       audioUpdate->streamId = { msgLocals.endpointId, 0 }; // Single stream source
       audioUpdate->channelFormat = (msgLocals.nAudioChannels == 1) ? CTLPI_AUDIO_FORMAT_CHANNEL_MONO : CTLPI_AUDIO_FORMAT_CHANNEL_STEREO;
-      audioUpdate->sampleFormat = CTLPI_AUDIO_FORMAT_SAMPLE_INT16;
+      audioUpdate->sampleFormat = isFloat ? CTLPI_AUDIO_FORMAT_SAMPLE_FLOAT : CTLPI_AUDIO_FORMAT_SAMPLE_INT16;
       audioUpdate->sampleRate = Machine->sample_rate;
-      audioUpdate->bufferSize = samplesThisFrame * 2 * msgLocals.nAudioChannels;
+      audioUpdate->bufferSize = samplesThisFrame * (isFloat ? (int)sizeof(float) : (int)sizeof(INT16)) * msgLocals.nAudioChannels;
       audioUpdate->buffer = new uint8_t[audioUpdate->bufferSize];
-      memcpy(audioUpdate->buffer, p_buffer, audioUpdate->bufferSize);
+      memcpy(audioUpdate->buffer, isFloat ? static_cast<const void*>(mixer_float_buffer()) : static_cast<const void*>(p_buffer), audioUpdate->bufferSize);
 
       msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, [](void* userData) {
          AudioUpdateMsg* msg = static_cast<AudioUpdateMsg*>(userData);
@@ -660,7 +682,7 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
       if (_p_Config->audioFormat == PINMAME_AUDIO_FORMAT_INT16)
          return (*(_p_Config->cb_OnAudioUpdated))((void*)p_buffer, samplesThisFrame, _p_userData);
 
-      src_short_to_float_array(p_buffer, _audioData, samplesThisFrame * _audioInfo.channels);
+      memcpy(_audioData, mixer_float_buffer(), samplesThisFrame * _audioInfo.channels * sizeof(float));
 
       return (*(_p_Config->cb_OnAudioUpdated))((void*)_audioData, samplesThisFrame, _p_userData);
    }
@@ -773,9 +795,24 @@ static void OnSoundCommand(void* userData)
 	delete msg;
 }
 
-extern "C" void libpinmame_snd_cmd_log(int boardNo, int cmd)
+static void OnLegacySoundCommand(void* userData)
 {
-	if (_p_Config->cb_OnSoundCommand)
+   PinMAMEChildBoardEventMsg* msg = static_cast<PinMAMEChildBoardEventMsg*>(userData);
+	if (msgLocals.msgApi != nullptr && msgLocals.registered)
+		msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.onAudioLegacyCmdId, msg);
+	delete msg;
+}
+
+// Where the command comes from (src, SND_CMD_*, see snd_cmd.h) and whether the board logs its old data writes for the
+// old packs (legacyBoard, SNDBRD_DATALOG_LEGACY) go to the message listeners, as alt_sound_handle needs them to take the
+// stream a pack was made for (new_sound_commands). The SND_CMD_LEGACY writes only go out as OnAudioLegacyCmd, so
+// that a listener that doesn't know about them doesn't play them next to the driver's own commands, and the C callback
+// is not called for them, for the same reason.
+extern "C" void libpinmame_snd_cmd_log(int boardNo, int cmd, int src, int legacyBoard)
+{
+	const bool legacy = (src == SND_CMD_LEGACY);
+
+	if (!legacy && _p_Config->cb_OnSoundCommand)
 		(*(_p_Config->cb_OnSoundCommand))(boardNo, cmd, _p_userData);
 
 	if (msgLocals.msgApi != nullptr && msgLocals.registered)
@@ -783,7 +820,9 @@ extern "C" void libpinmame_snd_cmd_log(int boardNo, int cmd)
       PinMAMEChildBoardEventMsg* msg = new PinMAMEChildBoardEventMsg();
 		msg->boardNo = static_cast<unsigned int>(boardNo);
 		msg->cmd = static_cast<unsigned int>(cmd);
-		msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, OnSoundCommand, msg);
+		msg->src = static_cast<unsigned int>(src);
+		msg->legacyBoard = legacyBoard ? 1u : 0u;
+		msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, legacy ? OnLegacySoundCommand : OnSoundCommand, msg);
 	}
 }
 
@@ -910,7 +949,7 @@ extern "C" void OnStateChange(const int state)
 			else if ((layout->type & CORE_SEGMASK) == CORE_DMD) {
 				pDisplay->layout.width = layout->length;
 				pDisplay->layout.height = layout->start;
-				const int shade_16_enabled = (core_gameData->gen & (GEN_SAM | GEN_SPA | GEN_ALVG | GEN_ALVG_DMD2 | GEN_GTS3 | GEN_PINHECK)) != 0; // pinHeck: the raw DMD's 16 levels
+				const int shade_16_enabled = (core_gameData->gen & (GEN_SAM | GEN_SPA | GEN_ALVG | GEN_ALVG_DMD2 | GEN_GTS3 | GEN_PINHECK | GEN_SPIKE1)) != 0; // pinHeck: the raw DMD's 16 levels
 				pDisplay->layout.depth = shade_16_enabled ? 4 : 2;
 				pDisplay->size = pDisplay->layout.width * pDisplay->layout.height;
 			}
@@ -1044,9 +1083,18 @@ static int StartGame(const int gameNum)
 	memset(_mechInit, 0, sizeof(_mechInit));
 	memset(_mechInfo, 0, sizeof(_mechInfo));
 
+	_gameThreadId = std::this_thread::get_id();
+
+	if (core_inputlog_open(gameNum, _recordName, _playbackName))
+		libpinmame_log_error("StartGame(): cannot open %s.inp", _playbackName[0] ? _playbackName : _recordName);
+
 	const int err = run_game(gameNum);
 
+	core_inputlog_close();
+
 	OnStateChange(0);
+
+	_gameThreadId = std::thread::id();
 
 	return err;
 }
@@ -1114,6 +1162,169 @@ PINMAMEAPI PINMAME_STATUS PinmameGetGames(PinmameGameCallback callback, void* co
 	}
 
 	return PINMAME_STATUS_OK;
+}
+
+/******************************************************
+ * GetChecksumFromHash
+ *
+ * Extracts the CRC32 from a MAME hash data string
+ * ("c:<crc32>#s:<sha1>#m:<md5>#f:<flags>"), 0 when it
+ * doesn't hold one
+ ******************************************************/
+
+static uint32_t GetChecksumFromHash(const char* const p_hash)
+{
+	unsigned int checksum = 0;
+	if (p_hash && *p_hash)
+		sscanf(p_hash, "c:%x", &checksum);
+	return checksum;
+}
+
+/******************************************************
+ * FillExpectedRomData
+ *
+ * Fills a PinmameRom with the values a ROM file entry is
+ * expected to have, mirroring VPinMAME's CRom::Init
+ ******************************************************/
+
+static void FillExpectedRomData(PinmameRom* const p_rom, const struct RomModule* const region, const struct RomModule* const rom)
+{
+	p_rom->name = ROM_GETNAME(rom);
+	p_rom->flags = ROMREGION_GETFLAGS(region);
+	p_rom->expLength = 0;
+	for (const struct RomModule* chunk = rom_first_chunk(rom); chunk; chunk = rom_next_chunk(chunk))
+		p_rom->expLength += ROM_GETLENGTH(chunk);
+	p_rom->expChecksum = GetChecksumFromHash(ROM_GETHASHDATA(rom));
+}
+
+/******************************************************
+ * PinmameGetGameRoms
+ ******************************************************/
+
+PINMAMEAPI PINMAME_STATUS PinmameGetGameRoms(const char* const p_name, PinmameRomCallback callback, void* const p_userData)
+{
+	if (!_p_Config)
+		return PINMAME_STATUS_CONFIG_NOT_SET;
+
+	const int gameNum = GetGameNumFromString(p_name);
+
+	if (gameNum < 0)
+		return PINMAME_STATUS_GAME_NOT_FOUND;
+
+	for (const struct RomModule* region = rom_first_region(drivers[gameNum]); region; region = rom_next_region(region))
+		for (const struct RomModule* rom = rom_first_file(region); rom; rom = rom_next_file(rom))
+		{
+			PinmameRom romInfo;
+			memset(&romInfo, 0, sizeof(PinmameRom));
+			FillExpectedRomData(&romInfo, region, rom);
+
+			if (callback)
+				(*callback)(&romInfo, p_userData);
+		}
+
+	return PINMAME_STATUS_OK;
+}
+
+/******************************************************
+ * PinmameAuditGameRom
+ ******************************************************/
+
+PINMAMEAPI PINMAME_STATUS PinmameAuditGameRom(const char* const p_gameName, const char* const p_romName, const int strict, PinmameRom* const p_rom)
+{
+	if (!_p_Config)
+		return PINMAME_STATUS_CONFIG_NOT_SET;
+
+	if (!p_rom || !p_romName)
+		return PINMAME_STATUS_ROM_NOT_FOUND;
+
+	const int gameNum = GetGameNumFromString(p_gameName);
+
+	if (gameNum < 0)
+		return PINMAME_STATUS_GAME_NOT_FOUND;
+
+	const struct GameDriver* const gamedrv = drivers[gameNum];
+
+	const struct RomModule* region = nullptr;
+	const struct RomModule* rom = nullptr;
+	for (const struct RomModule* r = rom_first_region(gamedrv); r && !rom; r = rom_next_region(r))
+		for (const struct RomModule* file = rom_first_file(r); file; file = rom_next_file(file))
+			if (!strcasecmp(ROM_GETNAME(file), p_romName))
+			{
+				region = r;
+				rom = file;
+				break;
+			}
+
+	if (!rom)
+		return PINMAME_STATUS_ROM_NOT_FOUND;
+
+	// Keep the caller's checksum so it can be used to distinguish a never found ROM from a lost one
+	const uint32_t previousChecksum = p_rom->checksum;
+	FillExpectedRomData(p_rom, region, rom);
+
+	// Locate and checksum the file, falling back on the clone's romset (same as VPinMAME's CRom::Audit)
+	char hash[256];
+	strncpy(hash, strict ? "" : ROM_GETHASHDATA(rom), sizeof(hash) - 1);
+	hash[sizeof(hash) - 1] = 0;
+	const struct GameDriver* drv = gamedrv;
+	int err;
+	do
+	{
+		err = mame_fchecksum(drv->name, p_rom->name, &p_rom->length, hash);
+		drv = drv->clone_of;
+	} while (err && drv);
+
+	if (err)
+	{
+		/* not found, and it's not good anyway / not found while it was */
+		p_rom->state = !previousChecksum ? PINMAME_ROM_STATE_NOT_AVAILABLE : PINMAME_ROM_STATE_NOT_FOUND;
+	}
+	else
+	{
+		p_rom->checksum = GetChecksumFromHash(hash);
+
+		if (p_rom->expLength != p_rom->length)
+			p_rom->state = PINMAME_ROM_STATE_LENGTH_MISMATCH;
+		else if (p_rom->expChecksum != p_rom->checksum)
+		{
+			if (!p_rom->expChecksum)
+				p_rom->state = PINMAME_ROM_STATE_NEED_DUMP; // found but not known to be dumped
+			else if (p_rom->checksum == BADCRC(p_rom->expChecksum))
+				p_rom->state = PINMAME_ROM_STATE_NEED_REDUMP;
+			else
+				p_rom->state = PINMAME_ROM_STATE_BAD_CHECKSUM;
+		}
+		else
+			p_rom->state = PINMAME_ROM_STATE_OK;
+	}
+
+	return PINMAME_STATUS_OK;
+}
+
+/******************************************************
+ * PinmameIsGameRomsetAvailable
+ ******************************************************/
+
+PINMAMEAPI int PinmameIsGameRomsetAvailable(const char* const p_name)
+{
+	if (!_p_Config)
+		return 0;
+
+	const int gameNum = GetGameNumFromString(p_name);
+
+	if (gameNum < 0)
+		return 0;
+
+	const struct GameDriver* const gamedrv = drivers[gameNum];
+
+	if (!mame_faccess(gamedrv->name, FILETYPE_ROM))
+	{
+		/* if the game is a clone, check for parent */
+		if (!gamedrv->clone_of || !mame_faccess(gamedrv->clone_of->name, FILETYPE_ROM))
+			return 0;
+	}
+
+	return 1;
 }
 
 /******************************************************
@@ -1208,6 +1419,32 @@ PINMAMEAPI void PinmameSetCheat(const int cheat)
 }
 
 /******************************************************
+ * PinmameSetRecord
+ ******************************************************/
+
+PINMAMEAPI PINMAME_STATUS PinmameSetRecord(const char* const p_name)
+{
+	if (_isRunning)
+		return PINMAME_STATUS_GAME_ALREADY_RUNNING;
+
+	snprintf(_recordName, sizeof(_recordName), "%s", p_name ? p_name : "");
+	return PINMAME_STATUS_OK;
+}
+
+/******************************************************
+ * PinmameSetPlayback
+ ******************************************************/
+
+PINMAMEAPI PINMAME_STATUS PinmameSetPlayback(const char* const p_name)
+{
+	if (_isRunning)
+		return PINMAME_STATUS_GAME_ALREADY_RUNNING;
+
+	snprintf(_playbackName, sizeof(_playbackName), "%s", p_name ? p_name : "");
+	return PINMAME_STATUS_OK;
+}
+
+/******************************************************
  * PinmameGetHandleKeyboard
  ******************************************************/
 
@@ -1281,11 +1518,12 @@ PINMAMEAPI PINMAME_STATUS PinmameRun(const char* const p_name)
 	strncpy(g_szGameName, p_name, sizeof(g_szGameName) - 1);
 	g_szGameName[sizeof(g_szGameName) - 1] = '\0';
 
-   msgLocals.gameId = std::format("pinmame::{}", p_name);
+	msgLocals.gameId = std::format("pinmame::{}", p_name);
 
-   OnStateChange(2); // Starting state (in between stopped and started)
+	OnStateChange(2); // Starting state (in between stopped and started)
 
 	vp_init();
+	_nvramInit = 0; // like VPM on a game change: the first PinmameGetChangedNVRAM only takes the new baseline
 
 	_p_gameThread = new std::thread(StartGame, gameNum);
 
@@ -1493,13 +1731,8 @@ PINMAMEAPI int PinmameGetSolenoid(const int solNo)
 	if (!IsEmulationRunning() || solNo < 1 || solNo > CORE_MODOUT_SOL_MAX)
 		return 0;
 
-	if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_ENABLE_MODSOL)) {
-		// core_getSol reads 29-48 from other outputs than solNo - 1
-		if (solNo >= 29 && solNo <= 48)
-			core_update_pwm_solenoids();
-		else
-			core_update_pwm_outputs(CORE_MODOUT_SOL0 + solNo - 1, 1);
-	}
+	// Like VPM: core_getSol may read other outputs than solNo - 1 (29-48, driver getSol like Tommy's blinder motor)
+	core_update_pwm_solenoids();
 
 	return vp_getSolenoid(solNo);
 }
@@ -1539,12 +1772,10 @@ PINMAMEAPI int PinmameGetMaxLamps()
 PINMAMEAPI int PinmameGetLamp(const int lampNo)
 {
 	const std::shared_lock lock(_stateMutex);
-	const int index = IsEmulationRunning() ? vp_getLampIndex(lampNo) : -1;
-	if (index < 0)
+	if (!IsEmulationRunning())
 		return 0;
 
-	if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_LAMPS))
-		core_update_pwm_outputs(CORE_MODOUT_LAMP0 + index, 1);
+	core_update_pwm_lamps();
 
 	return vp_getLamp(lampNo);
 }
@@ -1587,8 +1818,7 @@ PINMAMEAPI int PinmameGetGI(const int giNo)
 	if (!IsEmulationRunning())
 		return 0;
 
-	if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_GI))
-		core_update_pwm_outputs(CORE_MODOUT_GI0 + giNo - 1, 1);
+	core_update_pwm_gis();
 
 	return vp_getGI(giNo);
 }
@@ -1789,6 +2019,8 @@ PINMAMEAPI int PinmameGetNVRAM(PinmameNVRAMState* const p_nvramStates)
 		p_nvramStates[i].oldStat = 0;
 	}
 
+	mame_fclose(nvram_file);
+
 	return size;
 }
 
@@ -1847,6 +2079,15 @@ PINMAMEAPI int PinmameGetChangedNVRAM(PinmameNVRAMState* const p_nvramStates)
 PINMAMEAPI int PinmameReadMainCPUByte(const uint32_t address, uint8_t* const p_value)
 {
 	return PinmameReadMainCPUMemory(address, p_value, 1);
+}
+
+/* Where the main CPU reads an address from: the read table first, which follows banks (Williams
+   System 7 reads 0x0000-0x00FF from a bank onto 0x1000, and the region image holds nothing there),
+   then the region image, for RAM a handler serves. */
+static const uint8_t* MainCPUReadBase(const uint32_t address)
+{
+	const uint8_t* const p_memory = static_cast<const uint8_t*>(memory_get_read_ptr(0, address));
+	return p_memory ? p_memory : static_cast<const uint8_t*>(memory_find_base(0, address));
 }
 
 /* A NULL from memory_get_read_ptr() means the read table holds a handler rather than
@@ -1978,7 +2219,7 @@ static bool SubmitWrite(const PinMAMEWriteMemoryOp* const ops, const uint32_t co
 	PendingWrite w { ops, count, false };
 
 	/* Already on the emulation thread: apply directly rather than waiting for our own drain. */
-	if (_p_gameThread && std::this_thread::get_id() == _p_gameThread->get_id())
+	if (std::this_thread::get_id() == _gameThreadId.load())
 	{
 		ApplyWrites({ &w });
 		return true;
@@ -2006,16 +2247,39 @@ static bool SubmitWrite(const PinMAMEWriteMemoryOp* const ops, const uint32_t co
 	return true;
 }
 
+/* Like every other API call, only in run state 1 and under the shared lock: the game thread cannot leave state 1
+   (and tear down) while a write is queued or applied, a state change waits at most for SubmitWrite's bounded wait.
+   Nothing is applied unless all ops lie within the main CPU's address space (no wrapping through the address mask). */
+static bool WriteMemory(const PinMAMEWriteMemoryOp* const ops, const uint32_t count)
+{
+	const std::shared_lock lock(_stateMutex);
+	if (!IsEmulationRunning())
+	{
+		return false;
+	}
+
+	const uint64_t addressSpace = (uint64_t)cpunum_address_mask(0) + 1;
+	for (uint32_t op = 0; op < count; op++)
+	{
+		if (ops[op].size && (ops[op].data == nullptr || (uint64_t)ops[op].address + ops[op].size > addressSpace))
+		{
+			return false;
+		}
+	}
+
+	return SubmitWrite(ops, count);
+}
+
 PINMAMEAPI int PinmameWriteMainCPUMemory(const uint32_t address, const uint8_t* const p_buffer, const int size)
 {
-	if (!_isRunning || p_buffer == nullptr || size <= 0)
+	if (p_buffer == nullptr || size <= 0)
 	{
 		return 0;
 	}
 
 	const PinMAMEWriteMemoryOp op { address, (uint32_t)size, p_buffer };
 
-	return SubmitWrite(&op, 1) ? size : 0;
+	return WriteMemory(&op, 1) ? size : 0;
 }
 
 /******************************************************
@@ -2079,14 +2343,15 @@ static void OnReadMemory(const unsigned int eventId, void* userData, void* msgDa
 
 static void OnWriteMemory(const unsigned int eventId, void* userData, void* msgData)
 {
-   if (_isRunning != 1)
-      return;
-
    auto msg = static_cast<PinMAMEWriteMemoryMsg*>(msgData);
-   if (msg->version != 1 || msg->ops == nullptr || msg->count == 0)
+   if (msg->version != 1)
       return;
 
-   msg->applied = SubmitWrite(msg->ops, msg->count) ? msg->count : 0;
+   msg->applied = 0;
+   if (msg->ops == nullptr || msg->count == 0)
+      return;
+
+   msg->applied = WriteMemory(msg->ops, msg->count) ? msg->count : 0;
 }
 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -2094,44 +2359,35 @@ static void OnWriteMemory(const unsigned int eventId, void* userData, void* msgD
 
 INLINE uint8_t saturatedByte(float v) { return static_cast<uint8_t>(255.0f * (v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v)); }
 
+// The on/off getters read the bits: the drivers write them, or with FORCE_ON the emulation thread derives them from the outputs it publishes (lampMatrix and solenoids, see core_publish_pwm_outputs)
 static void GetSolenoid1State(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_SOL0 + core_BitColToNum(srcId), 1);
    *static_cast<float*>(pResult) = (coreGlobals.solenoids & srcId) != 0 ? 1.f : 0.f;
 }
 static void GetSolenoid1VPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_SOL0 + core_BitColToNum(srcId), 1);
    *static_cast<uint8_t*>(pResult) = (coreGlobals.solenoids & srcId) != 0 ? 1 : 0;
 }
 static void GetSolenoid2State(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_SOL0 + core_BitColToNum(srcId) + 32, 1);
    *static_cast<float*>(pResult) = (coreGlobals.solenoids2 & srcId) != 0 ? 1.f : 0.f;
 }
 static void GetSolenoid2VPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_SOL0 + core_BitColToNum(srcId) + 32, 1);
    *static_cast<uint8_t*>(pResult) = (coreGlobals.solenoids2 & srcId) != 0 ? 1 : 0;
 }
 static void GetFlipperSolenoid2VPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_SOL0 + core_BitColToNum(srcId) + 32, 1);
    *static_cast<uint8_t*>(pResult) = (coreGlobals.solenoids2 & srcId) != 0 ? 0xFF : 0;
 }
 static void GetCustomSolenoidState(void* callContext, void* pResult)
@@ -2151,24 +2407,18 @@ static void GetLampState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_LAMP0 + srcId, 1);
    *static_cast<float*>(pResult) = ((coreGlobals.lampMatrix[srcId / 8] >> (srcId % 8)) & 0x01) != 0 ? 1.f : 0.f;
 }
 static void GetLampVPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_LAMP0 + srcId, 1);
    *static_cast<uint8_t*>(pResult) = ((coreGlobals.lampMatrix[srcId / 8] >> (srcId % 8)) & 0x01) != 0 ? 1 : 0;
 }
 static void GetGIState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_GI0 + srcId, 1);
    if (core_gameData->gen & GEN_ALLWPC) // WPC GI level is 0..8
       *static_cast<float*>(pResult) = static_cast<float>(coreGlobals.gi[srcId]) / 8.f;
    else // Whitestar and SAM GI levels are either 0 or 9
@@ -2178,23 +2428,19 @@ static void GetGIVPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   if (options.usemodsol & CORE_MODOUT_FORCE_ON)
-      core_update_pwm_outputs(CORE_MODOUT_GI0 + srcId, 1);
    *static_cast<uint8_t*>(pResult) = static_cast<uint8_t>(coreGlobals.gi[srcId]);
 }
 static void GetPhysOutState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   core_update_pwm_outputs(srcId, 1);
-   *static_cast<float*>(pResult) = coreGlobals.physicOutputState[srcId].value;
+   *static_cast<float*>(pResult) = core_get_pwm_output(srcId);
 }
 static void GetPhysOutVPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   core_update_pwm_outputs(srcId, 1);
-   *static_cast<uint8_t*>(pResult) = saturatedByte(coreGlobals.physicOutputState[srcId].value);
+   *static_cast<uint8_t*>(pResult) = saturatedByte(core_get_pwm_output(srcId));
 }
 static void GetSwitchState(void* callContext, void* pResult)
 {
@@ -2206,7 +2452,8 @@ static void SetSwitchState(void* callContext, const void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   core_setSw(static_cast<int16_t>(srcId), *static_cast<const uint8_t*>(pResult) != 0);
+   // Like PinmameSetSwitch / VPinMAME: through the switch log, so it is recorded (and played back) like the other host switches
+   core_setHostSw(static_cast<int16_t>(srcId), *static_cast<const uint8_t*>(pResult) != 0);
 }
 static void GetDIPSwitchState(void* callContext, void* pResult)
 {
@@ -2348,8 +2595,8 @@ static void SetupMsgApiGameStates()
                addPhysSol(fmtString("GPIO #3 (WPC J111.3) overlayed with FastFlip Fake GameOn"), nullptr, nullptr, 31, GetSolenoid2State, GetSolenoid2VPMState, 0x0400, 30);
          }
          // 29..32, solenoid outputs from driver board
-         // Note: core_getSol only implement for S11 while core_getAllSol implements for all system (but is it used by other systems ?)
-         else // if (core_gameData->gen & GEN_ALLS11)
+         // Used by many systems (S11, GTS3 relays, SAM, Capcom, ...), core_getSol and core_getAllSol report them for all systems but WPC
+         else
          {
             for (uint16_t i = 29; i <= 32; i++)
                addPhysSol((core_gameData->gen & GEN_PINHECK) ? fmtString("pinHeck GI #%d", i - 25) : fmtString("Output #%02d", i),
@@ -2358,12 +2605,11 @@ static void SetupMsgApiGameStates()
       }
       // 33..36
       {
-         // 33, SAM: fake GameOn solenoid for fast flip
+         // 33, SAM, SPIKE 1: fake GameOn solenoid for fast flip (SPIKE 1: the flippers' reflexes armed on the node boards)
          // Note: core_getSol returns it replicated 4 times for 33..36 while core_getAllSol only returns it as 33 (34..36 are unused)
-         if (core_gameData->gen & GEN_SAM)
-            addPhysSol(fmtString("SAM Fake GameOn"), nullptr, nullptr, 33, GetSolenoid2State, GetSolenoid2VPMState, 0x00000010, 32);
+         if (core_gameData->gen & (GEN_SAM | GEN_SPIKE1))
+            addPhysSol(fmtString("%s Fake GameOn", (core_gameData->gen & GEN_SAM) ? "SAM" : "SPIKE 1"), nullptr, nullptr, 33, GetSolenoid2State, GetSolenoid2VPMState, 0x00000010, 32);
          // 33..36: Whitestar various extension boards (stored in 0x00F0 of solenoids2, which is upper flipper for other hardwares)
-         // Note: core_getSol does not implement this while core_getAllSol does
          else if (core_gameData->gen & GEN_ALLWS)
          {
             for (uint16_t i = 33; i <= 36; i++)
@@ -2432,7 +2678,7 @@ static void SetupMsgApiGameStates()
          {
             for (uint16_t i = 0; i < 8; i++)
                addPhysSol(fmtString("Output #%02d (WPC95 J110 LPDC)", 37 + (i & 3)),
-                  nullptr, nullptr, 37 + i, GetSolenoid1State, GetSolenoid1VPMState, 1 << (36 + (i & 3)), 36 + (i & 3));
+                  nullptr, nullptr, 37 + i, GetSolenoid1State, GetSolenoid1VPMState, 1u << (28 + (i & 3)), 36 + (i & 3));
          }
          // 37..44, S11, SAM, SPA: extension board with 8 outputs; pinHeck: GI 8..15 (stored in 0xFF00 of solenoids2)
          else if (core_gameData->gen & (GEN_ALLS11 | GEN_SAM | GEN_SPA | GEN_PINHECK))
@@ -2911,7 +3157,7 @@ static void SetupMsgApiVideoDisplays()
             //   Then, starting with Tranformers, the 520-5052-15 orange/red led matrix is used
             // - All US Stern games before AC/DC use a 128 x 32 neon plasma (520-5052-00), then LED (520-5052-15)
             def.srcId.hardware = CTLPI_DISPLAY_HARDWARE_UNKNOWN;
-         else if (core_gameData->gen == GEN_SPA)
+         else if (core_gameData->gen == GEN_SPA || core_gameData->gen == GEN_SPIKE1) // SPIKE 1: an LED panel, its type not established
             def.srcId.hardware = CTLPI_DISPLAY_HARDWARE_UNKNOWN;
          else
             def.srcId.hardware = CTLPI_DISPLAY_HARDWARE_NEON_PLASMA;
@@ -2923,7 +3169,7 @@ static void SetupMsgApiVideoDisplays()
          def.srcId.GetRenderFrame = &GetDisplayFrame;
          if ((layout->type & CORE_SEGMASK) != CORE_VIDEO)
          {
-            def.srcId.identifyFormat = ((core_gameData->gen & (GEN_SAM | GEN_SPA | GEN_ALVG_DMD2 | GEN_PINHECK)) || (strncasecmp(Machine->gamedrv->name, "smb", 3) == 0) || (strncasecmp(Machine->gamedrv->name, "cueball", 7) == 0)) ? CTLPI_DISPLAY_ID_FORMAT_BITPLANE4 : CTLPI_DISPLAY_ID_FORMAT_BITPLANE2; // pinHeck: the raw DMD's 16 levels
+            def.srcId.identifyFormat = ((core_gameData->gen & (GEN_SAM | GEN_SPA | GEN_ALVG_DMD2 | GEN_PINHECK | GEN_SPIKE1)) || (strncasecmp(Machine->gamedrv->name, "smb", 3) == 0) || (strncasecmp(Machine->gamedrv->name, "cueball", 7) == 0)) ? CTLPI_DISPLAY_ID_FORMAT_BITPLANE4 : CTLPI_DISPLAY_ID_FORMAT_BITPLANE2; // pinHeck: the raw DMD's 16 levels
             def.srcId.GetIdentifyFrame = &GetDisplayIdFrame;
          }
          msgLocals.nDisplays++;
@@ -2950,6 +3196,7 @@ static void SetupMsgApiVideoDisplays()
 static void SetupMsgApiAudioStreaming()
 {
    msgLocals.onAudioCmdId = msgLocals.msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_EVT_ON_AUDIO_CMD);
+   msgLocals.onAudioLegacyCmdId = msgLocals.msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_EVT_ON_AUDIO_LEGACY_CMD);
    msgLocals.onAudioUpdateId = msgLocals.msgApi->GetMsgID(CTLPI_NAMESPACE, CTLPI_AUDIO_ON_UPDATE_MSG);
 
    msgLocals.audioProvider = std::make_unique<PinballPlugin::Controller::CtrlItemProvider<AudioSrcId>>(msgLocals.msgApi, msgLocals.endpointId, CTLPI_AUDIO_GET_SRC_MSG, CTLPI_AUDIO_ON_SRC_CHG_MSG);
@@ -3011,6 +3258,7 @@ static void ReleaseMsgApi()
    msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.onAudioUpdateId, &audioStreamStop); // End of stream
    msgLocals.audioProvider = nullptr;
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioCmdId);
+   msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioLegacyCmdId);
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioUpdateId);
 
    msgLocals.displayProvider = nullptr;
@@ -3282,23 +3530,11 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
             if (fields.contains("mask"))
                parseAddress(fields["mask"], byteMask);
             int nibble = 0;
-            // A field that names its own mask has been authored against the byte as it stands, so a
-            // nibble declared by the platform's memory_layout must not silently reinterpret it. Both
-            // are byte-level rules and applying them together destroys the field: centaur reads its
-            // game-over lamp as mask 0x04 at 0x20C, which the bally-35-8K layout covers with a
-            // high-nibble NVRAM region, and 0x04 selects a bit the high nibble does not contain --
-            // masking then shifting yields 0 for every byte the machine can hold.
-            //
-            // A nibble on the field itself still wins below: that is the author saying so directly,
-            // and the same map does exactly that for current_ball and player_count, which share a
-            // byte at 0x0B.
-            const bool fieldNamesItsOwnMask = fields.contains("mask");
             for (const auto& region : memRegions)
             {
                if (region.start <= offsets[0] && offsets[0] <= region.end)
                {
-                  if (!fieldNamesItsOwnMask)
-                     nibble = region.nibble;
+                  nibble = region.nibble;
                   break;
                }
             }
@@ -3376,70 +3612,54 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
                   // FIXME We take for granted that we will read in a continuous block of RAM (dangerous)
                   // FIXME we consider that the map always apply to CPU #0 which should be true, but there may be exceptions to this
                   const unsigned int baseOffset = isLittleEndian ? offsets.back() : offsets.front();
-                  const uint8_t* const ptr = static_cast<const uint8_t*>(memory_find_base(0, baseOffset));
+                  const uint8_t* const ptr = MainCPUReadBase(baseOffset);
                   if (ptr == nullptr)
                      return;
-                  if (isBCD)
+                  // As the format's reference parser (py-pinmame-nvmaps nvram_parser.py, get_bytes) does: the bytes of the field
+                  // in big endian order; for a 4-bit memory (nibble of the field, or of the platform region holding it), the
+                  // selected nibble of each byte, packed two by two into bytes (a lone first nibble when their count is odd); then
+                  // the mask, which applies to these packed bytes. A mask is authored against the value as the machine stores it:
+                  // a lamp of a Bally 5101 RAM, kept by PinMAME in the high nibble of its byte with the low nibble set to 0xF, is
+                  // 'mask 0x04' (bit 2 of the nibble), not 0x40, and a mask applied to the whole byte reads the 0xF.
+                  uint8_t bytes[32];
+                  size_t count = 0;
+                  uint8_t packed = 0;
+                  size_t remaining = std::min(offsets.size(), sizeof(bytes) * (nibble == 0 ? 1 : 2));
+                  const auto push = [&](unsigned int offset)
                   {
-                     if (isLittleEndian)
-                     {
-                        for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
-                        {
-                           const uint8_t num = (*(ptr + *it - baseOffset)) & byteMask;
-                           const uint8_t dig1 = (num & 0x0F);
-                           const uint8_t dig2 = (num >> 4);
-                           if (nibble == 0)
-                              v = (v * 100) + (dig2 > 9 ? 0 : dig2 * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 1)
-                              v = (v * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 2)
-                              v = (v * 10) + (dig2 > 9 ? 0 : dig2);
-                        }
-                     }
+                     if (remaining == 0)
+                        return;
+                     const uint8_t b = *(ptr + offset - baseOffset);
+                     remaining--;
+                     if (nibble == 0)
+                        bytes[count++] = b & byteMask;
                      else
                      {
-                        for (auto offset : offsets)
+                        packed = static_cast<uint8_t>((packed << 4) | (nibble == 1 ? (b & 0x0F) : (b >> 4)));
+                        if (remaining % 2 == 0)
                         {
-                           const uint8_t num = (*(ptr + offset - baseOffset)) & byteMask;
-                           const uint8_t dig1 = (num & 0x0F);
-                           const uint8_t dig2 = (num >> 4);
-                           if (nibble == 0)
-                              v = (v * 100) + (dig2 > 9 ? 0 : dig2 * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 1)
-                              v = (v * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 2)
-                              v = (v * 10) + (dig2 > 9 ? 0 : dig2);
+                           bytes[count++] = packed & byteMask;
+                           packed = 0;
                         }
                      }
-                  }
+                  };
+                  if (isLittleEndian)
+                     for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
+                        push(*it);
                   else
+                     for (const auto offset : offsets)
+                        push(offset);
+                  for (size_t i = 0; i < count; i++)
                   {
-                     if (isLittleEndian)
+                     const uint8_t num = bytes[i];
+                     if (isBCD)
                      {
-                        for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
-                        {
-                           const uint8_t num = (*(ptr + *it - baseOffset)) & byteMask;
-                           if (nibble == 0)
-                              v = (v << 8) | num;
-                           else if (nibble == 1)
-                              v = (v << 4) | (num & 0x0F);
-                           else if (nibble == 2)
-                              v = (v << 4) | (num >> 4);
-                        }
+                        const uint8_t dig1 = (num & 0x0F);
+                        const uint8_t dig2 = (num >> 4);
+                        v = (v * 100) + (dig2 > 9 ? 0 : dig2 * 10) + (dig1 > 9 ? 0 : dig1);
                      }
                      else
-                     {
-                        for (auto offset : offsets)
-                        {
-                           const uint8_t num = (*(ptr + offset - baseOffset)) & byteMask;
-                           if (nibble == 0)
-                              v = (v << 8) | num;
-                           else if (nibble == 1)
-                              v = (v << 4) | (num & 0x0F);
-                           else if (nibble == 2)
-                              v = (v << 4) | (num >> 4);
-                        }
-                     }
+                        v = (v << 8) | num;
                   }
 
                   if (valueOffset != 0.0 || valueScale != 1.0)
@@ -3498,7 +3718,7 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
             getter = [offsets, byteMask, nullMode, charMap](unsigned int index, void* pResult)
                {
                   const unsigned int baseOffset = offsets[0];
-                  const uint8_t* const ptr = static_cast<const uint8_t*>(memory_find_base(0, baseOffset));
+                  const uint8_t* const ptr = MainCPUReadBase(baseOffset);
                   if (ptr == nullptr)
                      return;
 

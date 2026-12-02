@@ -40,7 +40,7 @@ BITOPS_INLINE unsigned long long rotl_64(const unsigned long long x, const unsig
 {
 #ifdef _MSC_VER
     return _rotl64(x, count);
-#elif !defined(__arm__) && !defined(__aarch64__) && (defined(__INTEL_COMPILER) || (defined(__GNUC__) && (__GNUC__ > 3)) || defined(__clang__))
+#elif (defined(__x86_64__) || defined(__i386__)) && (defined(__INTEL_COMPILER) || (defined(__GNUC__) && (__GNUC__ > 3)) || defined(__clang__)) // x86 only, as x86intrin.h above
     return __rolq(x, count);
 #else
     return (x<<count) | (x>>( (unsigned int)(-(int)count)&63 )); // -count&63 instead of 64-count to handle count==0
@@ -62,7 +62,7 @@ BITOPS_INLINE unsigned long long rotr_64(const unsigned long long x, const unsig
 {
 #ifdef _MSC_VER
     return _rotr64(x, count);
-#elif !defined(__arm__) && !defined(__aarch64__) && (defined(__INTEL_COMPILER) || (defined(__GNUC__) && (__GNUC__ > 3)) || defined(__clang__))
+#elif (defined(__x86_64__) || defined(__i386__)) && (defined(__INTEL_COMPILER) || (defined(__GNUC__) && (__GNUC__ > 3)) || defined(__clang__)) // x86 only, as x86intrin.h above
     return __rorq(x, count);
 #else
     return (x>>count) | (x<<( (unsigned int)(-(int)count)&63 )); // -count&63 instead of 64-count to handle count==0
@@ -108,6 +108,12 @@ BITOPS_INLINE unsigned int swap_byteorder_32(unsigned int x)
 
 //
 
+#if defined(__aarch64__) && defined(__GNUC__)
+// GCC has no bit reversal builtin, so one rbit instruction (clang uses __builtin_bitreverse* below)
+BITOPS_INLINE unsigned int bitops_rbit_32(unsigned int i) { __asm__("rbit %w0, %w1" : "=r"(i) : "r"(i)); return i; }
+BITOPS_INLINE unsigned long long bitops_rbit_64(unsigned long long i) { __asm__("rbit %x0, %x1" : "=r"(i) : "r"(i)); return i; }
+#endif
+
 // input limited to 0..15! (slower than using a lookup table)
 BITOPS_INLINE unsigned char __brevnyb(unsigned char i)
 {
@@ -118,8 +124,8 @@ BITOPS_INLINE unsigned char __brevnyb(unsigned char i)
     return (i*4 | (i >> 2)) & 0xfu;
 #elif defined(__has_builtin) && __has_builtin(__builtin_bitreverse32)
     return __builtin_bitreverse32(i) >> 28;
-#elif defined(__aarch64__) && defined(__clang__) //!! gcc does not have an intrinsic yet
-    return __builtin_arm_rbit(i) >> 28;
+#elif defined(__aarch64__) && defined(__GNUC__)
+    return bitops_rbit_32(i) >> 28;
 #else
     i = ((i >> 1) & 0x5u) | ((i & 0x5u)*2);
     return (i*4 | (i >> 2)) & 0xfu;
@@ -137,8 +143,8 @@ BITOPS_INLINE unsigned char __brevc(unsigned char i)
     return i*16 | (i >> 4);
 #elif defined(__has_builtin) && __has_builtin(__builtin_bitreverse8)
     return __builtin_bitreverse8(i);
-#elif defined(__aarch64__) && defined(__clang__) //!! gcc does not have an intrinsic yet
-    return __builtin_arm_rbit(i) >> 24;
+#elif defined(__aarch64__) && defined(__GNUC__)
+    return bitops_rbit_32(i) >> 24;
 #else
     i = ((i >> 1) & 0x55u) | ((i & 0x55u)*2);
     i = ((i >> 2) & 0x33u) | ((i & 0x33u)*4);
@@ -159,8 +165,8 @@ BITOPS_INLINE unsigned short __brev14(unsigned short i)
     return i*64 | (i >> 10);
 #elif defined(__has_builtin) && __has_builtin(__builtin_bitreverse32)
     return __builtin_bitreverse32(i) >> 18;
-#elif defined(__aarch64__) && defined(__clang__) //!! gcc does not have an intrinsic yet
-    return __builtin_arm_rbit(i) >> 18;
+#elif defined(__aarch64__) && defined(__GNUC__)
+    return bitops_rbit_32(i) >> 18;
 #else
     i = ((i >> 1) & 0x5555u) | ((i & 0x5555u)*2);
     i = ((i >> 2) & 0x3333u) | ((i & 0x3333u)*4);
@@ -180,8 +186,8 @@ BITOPS_INLINE unsigned short __brevs(unsigned short i)
     return i*256 | (i >> 8);
 #elif defined(__has_builtin) && __has_builtin(__builtin_bitreverse16)
     return __builtin_bitreverse16(i);
-#elif defined(__aarch64__) && defined(__clang__) //!! gcc does not have an intrinsic yet //!! use arm_acle.h ? __rev or something?
-    return __builtin_arm_rbit(i) >> 16;
+#elif defined(__aarch64__) && defined(__GNUC__)
+    return bitops_rbit_32(i) >> 16;
 #else
     i = ((i >> 1) & 0x5555u) | ((i & 0x5555u)*2);
     i = ((i >> 2) & 0x3333u) | ((i & 0x3333u)*4);
@@ -202,8 +208,8 @@ BITOPS_INLINE unsigned int __brev(unsigned int i)
     return swap_byteorder_32(i);
 #elif defined(__has_builtin) && __has_builtin(__builtin_bitreverse32)
     return __builtin_bitreverse32(i);
-#elif defined(__aarch64__) && defined(__clang__) //!! gcc does not have an intrinsic yet //!! use arm_acle.h ? __rev or something?
-    return __builtin_arm_rbit(i);
+#elif defined(__aarch64__) && defined(__GNUC__)
+    return bitops_rbit_32(i);
 #else
     /*i = i*65536 | (i >> 16);
     i =    ((i & 0x00ff00ffu)*256)  | ((i & 0xff00ff00u) >> 8);
@@ -235,8 +241,8 @@ BITOPS_INLINE unsigned long long __brevll(unsigned long long i)
     return swap_byteorder_64(i);
 #elif defined(__has_builtin) && __has_builtin(__builtin_bitreverse64)
     return __builtin_bitreverse64(i);
-#elif defined(__aarch64__) && defined(__clang__) //!! gcc does not have an intrinsic yet
-    return __builtin_arm_rbit64(i);
+#elif defined(__aarch64__) && defined(__GNUC__)
+    return bitops_rbit_64(i);
 #else
     /*i = (i << 32) | (i >> 32);
     i =    ((i & 0x0000ffff0000ffffull)*65536) | ((i & 0xffff0000ffff0000ull) >> 16);
@@ -263,7 +269,9 @@ BITOPS_INLINE unsigned int sar_32(const unsigned int x, const unsigned int count
 // leading zero bits, 32 for 0 (_BitScanReverse rather than __lzcnt: LZCNT runs as BSR on CPUs without it)
 BITOPS_INLINE unsigned int clz_32(const unsigned int x)
 {
-#if defined(_MSC_VER)
+#if defined(_MSC_VER) && defined(_M_ARM64)
+    return (unsigned int)_CountLeadingZeros(x); // one clz, 32 for 0
+#elif defined(_MSC_VER)
     unsigned long i;
     return _BitScanReverse(&i, x) ? 31u - (unsigned int)i : 32u;
 #elif (defined(__GNUC__) && (__GNUC__ > 3)) || defined(__clang__)

@@ -181,6 +181,9 @@ MACHINE_DRIVER_START(alvg_s1)
   MDRV_SOUND_ATTRIBUTES(SOUND_SUPPORTS_STEREO)
 MACHINE_DRIVER_END
 
+// TODO VIA6522_ACCURATE: not adapted, keeps the old core. The VIA IRQ and the periodic alvgs_firq both drive the 6809 FIRQ
+// (assert/clear vs PULSE_LINE): the accurate core only reports IRQ changes, so a pulse could drop a pending VIA FIRQ.
+// OR both sources (like gts3/alvg do for their two VIAs) before setting accurate here
 static struct via6522_interface via_2_interface =
 {
 	/*inputs : A/B           */ xvia_2_a_r, xvia_2_b_r,
@@ -273,7 +276,9 @@ static WRITE_HANDLER(bsmt_write)
 	}
 }
 //RDSTATE line looks to D6&D7 for a busy from BSMT
-static READ_HANDLER(bsmtready_r) { return 0xc0; }
+//The HLE is always ready (0xc0); with the LLE both bits drop while a write is pending (polarity
+//inferred from the always-ready value the HLE needs, not checked against the sound program)
+static READ_HANDLER(bsmtready_r) { return BSMT2000_status_0_r() ? 0xc0 : 0x00; }
 
 static MEMORY_READ_START(alvgs_readmem)
   { 0x0100, 0x0100, bsmtready_r },

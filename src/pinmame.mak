@@ -155,6 +155,7 @@ PINGAMES += $(PINOBJ)/playgames.o
 #
 # Simulators
 #
+PINGAMES += $(PINOBJ)/sims/atari/prelim/fourx4.o
 PINGAMES += $(PINOBJ)/sims/s7/full/bk.o
 PINGAMES += $(PINOBJ)/sims/s7/full/tmfnt.o
 PINGAMES += $(PINOBJ)/sims/s11/prelim/eatpm.o
@@ -163,7 +164,9 @@ PINGAMES += $(PINOBJ)/sims/s11/full/dd.o
 PINGAMES += $(PINOBJ)/sims/se/prelim/monopoly.o
 PINGAMES += $(PINOBJ)/sims/se/prelim/elvis.o
 PINGAMES += $(PINOBJ)/sims/se/prelim/harley.o
+PINGAMES += $(PINOBJ)/sims/sleic/bikerace.o
 PINGAMES += $(PINOBJ)/sims/sleic/iomoon.o
+PINGAMES += $(PINOBJ)/sims/spinb/vrnwrld.o
 PINGAMES += $(PINOBJ)/sims/wpc/full/afm.o
 PINGAMES += $(PINOBJ)/sims/wpc/full/bop.o
 PINGAMES += $(PINOBJ)/sims/wpc/full/br.o
@@ -310,7 +313,10 @@ OBJDIRS += $(PINOBJ)/sims/s7/full
 OBJDIRS += $(PINOBJ)/sims/se
 OBJDIRS += $(PINOBJ)/sims/se/prelim
 OBJDIRS += $(PINOBJ)/sims/sleic
+OBJDIRS += $(PINOBJ)/sims/spinb
 OBJDIRS += $(PINOBJ)/sims/pinheck
+OBJDIRS += $(PINOBJ)/sims/atari
+OBJDIRS += $(PINOBJ)/sims/atari/prelim
 
 $(OBJ)/allgames.a: $(PINGAMES)
 #

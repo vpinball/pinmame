@@ -42,6 +42,12 @@ static int halt_cpu = 0;
 static volatile sig_atomic_t should_quit = 0;
 
 static pthread_mutex_t mame_mutex;
+/* The emulator thread (the one that calls remote_debug_init() and then runs
+ * the machine) and the number of other threads blocked in remote_debug_lock().
+ * cpu_run() gives the lock away between timeslices only while that count is
+ * non-zero, see remote_debug_lock_wanted(). */
+static pthread_t emu_thread;
+static int lock_waiters = 0;
 volatile int remote_debug_ready = 0;
 
 /* Provided by api_handler.c (HTTP request dispatch). */
@@ -106,6 +112,7 @@ typedef struct {
 	UINT32 adr;
 	int length;
 	int write;
+	UINT32 value;   /* value written (writes only) */
 	UINT32 pc;
 	int cpunum;
 	int bank;
@@ -115,10 +122,17 @@ typedef struct {
 static trace_entry_t trace_log[TRACE_LOG_SIZE];
 static int trace_head = 0;
 static int trace_count = 0;
+static UINT32 trace_total = 0;  /* entries recorded since the last clear */
+
+typedef struct {
+	UINT32 adr;
+	int len;
+	int mode;   /* REMOTE_DEBUG_WP_READ/WRITE/RW */
+	int bank;   /* -1: any bank */
+} trace_range_t;
 
 #define TRACE_ADDR_MAX 128
-static UINT32 trace_addrs[TRACE_ADDR_MAX];
-static int trace_addr_banks[TRACE_ADDR_MAX];  /* -1: any bank */
+static trace_range_t trace_ranges[TRACE_ADDR_MAX];
 static int trace_addr_count = 0;
 
 /* ------------------------------------------------------------------ */
@@ -407,7 +421,23 @@ static char event_queue[EVENT_QUEUE_SIZE][EVENT_LEN];
 static int event_head = 0;  /* next slot to write */
 static int event_tail = 0;  /* next slot to read */
 
-void remote_debug_lock(void)   { pthread_mutex_lock(&mame_mutex); }
+void remote_debug_lock(void)
+{
+	if (pthread_equal(pthread_self(), emu_thread)) {
+		pthread_mutex_lock(&mame_mutex);
+		return;
+	}
+	__atomic_add_fetch(&lock_waiters, 1, __ATOMIC_SEQ_CST);
+	pthread_mutex_lock(&mame_mutex);
+	__atomic_sub_fetch(&lock_waiters, 1, __ATOMIC_SEQ_CST);
+}
+
+/* Nonzero while another thread (the HTTP server) waits for the debugger lock. */
+int remote_debug_lock_wanted(void)
+{
+	return __atomic_load_n(&lock_waiters, __ATOMIC_SEQ_CST) != 0;
+}
+
 void remote_debug_unlock(void) { pthread_mutex_unlock(&mame_mutex); }
 
 /* Read a byte, optionally from a specific WPC ROM bank.
@@ -493,6 +523,17 @@ static UINT8 *banked_byte(int cpu, int bank, UINT32 addr, UINT32 start)
 	return cpu_bankbase[bank] + (addr - start);
 }
 
+/* The ROM page a WPC bank number selects. The hardware decodes only the
+ * bits the ROM size needs (wpc.c: data & pageMask) while games write the
+ * full bank number (0x20-0x3F with a 512K ROM), so the raw number must not
+ * index the ROM region: that lands past its end. */
+UINT32 remote_debug_wpc_rom_page(int bank)
+{
+	int romlen = memory_region_length(WPC_ROMREGION);
+	UINT32 pages = (romlen > 0) ? (UINT32)romlen / 0x4000 : 0;
+	return pages ? ((UINT32)bank & (pages - 1)) : (UINT32)bank;
+}
+
 UINT8 remote_debug_read_byte(int cpu, UINT32 addr, int bank)
 {
 	UINT32 start = 0;
@@ -500,7 +541,7 @@ UINT8 remote_debug_read_byte(int cpu, UINT32 addr, int bank)
 	if (bank >= 0 && cpu == 0 && wpc_ram && addr >= 0x4000 && addr < 0x8000) {
 		UINT8 *rom = memory_region(WPC_ROMREGION);
 		if (rom) {
-			UINT32 off = (UINT32)bank * 0x4000 + (addr - 0x4000);
+			UINT32 off = remote_debug_wpc_rom_page(bank) * 0x4000 + (addr - 0x4000);
 			if (off < (UINT32)memory_region_length(WPC_ROMREGION))
 				return rom[off];
 		}
@@ -666,6 +707,8 @@ void remote_debug_init(void)
 	pthread_mutexattr_settype(&attr, PTHREAD_MUTEX_RECURSIVE);
 	pthread_mutex_init(&mame_mutex, &attr);
 	pthread_mutexattr_destroy(&attr);
+	emu_thread = pthread_self();
+	lock_waiters = 0;
 
 	if (pmoptions.start_paused) {
 		is_paused = 1;
@@ -988,7 +1031,7 @@ void remote_debug_breakpoint_delete(int index)
 static UINT32 coverage_index(UINT32 pc, int bank)
 {
 	if (bank >= 0 && pc >= 0x4000 && pc < 0x8000)
-		return 0x10000 + (UINT32)bank * 0x4000 + (pc - 0x4000);
+		return 0x10000 + remote_debug_wpc_rom_page(bank) * 0x4000 + (pc - 0x4000);
 	return pc & 0xFFFF;
 }
 
@@ -1172,15 +1215,36 @@ void remote_debug_watchpoint_delete(int index)
 	remote_debug_unlock();
 }
 
-void remote_debug_trace_add(UINT32 adr, int bank)
+int remote_debug_trace_add(UINT32 adr, int len, int mode, int bank)
 {
+	trace_range_t *r;
 	remote_debug_lock();
-	if (trace_addr_count < TRACE_ADDR_MAX) {
-		trace_addrs[trace_addr_count] = adr;
-		trace_addr_banks[trace_addr_count] = bank;
-		trace_addr_count++;
+	if (Machine && cpu_gettotalcpu() > 0) {
+		/* the range must fit in the largest CPU address space */
+		UINT64 space = 0;
+		int cpu;
+		for (cpu = 0; cpu < cpu_gettotalcpu(); cpu++) {
+			UINT64 s = (UINT64)1 << cputype_address_bits(Machine->drv->cpu[cpu].cpu_type);
+			if (s > space)
+				space = s;
+		}
+		if (len < 1 || (UINT64)adr + (UINT64)len > space) {
+			remote_debug_unlock();
+			return -2;
+		}
 	}
+	if (trace_addr_count >= TRACE_ADDR_MAX) {
+		remote_debug_unlock();
+		return -1;
+	}
+	r = &trace_ranges[trace_addr_count];
+	r->adr = adr;
+	r->len = len;
+	r->mode = mode;
+	r->bank = bank;
+	trace_addr_count++;
 	remote_debug_unlock();
+	return 0;
 }
 
 void remote_debug_trace_clear(void)
@@ -1189,12 +1253,29 @@ void remote_debug_trace_clear(void)
 	trace_addr_count = 0;
 	trace_head = 0;
 	trace_count = 0;
+	trace_total = 0;
 	remote_debug_unlock();
+}
+
+/* Nonzero if [a, a+alen) and [b, b+blen) overlap; written with
+ * differences so that it does not wrap near the top of 32 bits. */
+static int ranges_overlap(UINT32 a, UINT32 alen, UINT32 b, UINT32 blen)
+{
+	return a - b < blen || b - a < alen;
+}
+
+/* The byte at offset `offset` of a `length` byte write of `data`, in the
+ * byte order of the active CPU. */
+static UINT8 written_byte(UINT32 data, int length, UINT32 offset)
+{
+	if (activecpu_endianess() == CPU_IS_BE)
+		offset = (UINT32)length - 1 - offset;
+	return (UINT8)(data >> (8 * offset));
 }
 
 /* Memory access hook; like remote_debug_breakpoint_hook() this runs with
  * the debugger lock effectively held by the emulator thread. */
-void remote_debug_memref(UINT32 adr, int length, int write)
+void remote_debug_memref(UINT32 adr, int length, int write, UINT32 data)
 {
 	int i, active_cpu, current_bank;
 
@@ -1210,8 +1291,7 @@ void remote_debug_memref(UINT32 adr, int length, int write)
 		int hit;
 		if (!wp->enabled)
 			continue;
-		/* ranges [adr, adr+length) and [wp->adr, wp->adr+wp->len) overlap? */
-		if (!(adr < wp->adr + (UINT32)wp->len && wp->adr < adr + (UINT32)length))
+		if (!ranges_overlap(adr, (UINT32)length, wp->adr, (UINT32)wp->len))
 			continue;
 		/* bank filter (only meaningful for the 0x4000-0x7FFF window) */
 		if (wp->bank != -1 && current_bank != wp->bank)
@@ -1220,10 +1300,16 @@ void remote_debug_memref(UINT32 adr, int length, int write)
 		   || (wp->mode == REMOTE_DEBUG_WP_READ && !write)
 		   || (wp->mode == REMOTE_DEBUG_WP_WRITE && write);
 		/* optional value condition: only halt when the byte at the
-		 * watched address satisfies the comparison */
+		 * watched address satisfies the comparison. This runs before the
+		 * access, so when the write covers that byte test the value being
+		 * written */
 		if (hit && wp->cond_op != COND_NONE) {
-			UINT8 v = cpunum_read_byte(active_cpu, wp->adr);
+			UINT8 v;
 			int ok;
+			if (write && wp->adr - adr < (UINT32)length)
+				v = written_byte(data, length, wp->adr - adr);
+			else
+				v = cpunum_read_byte(active_cpu, wp->adr);
 			switch (wp->cond_op) {
 				case COND_EQ: ok = (v == wp->cond_val); break;
 				case COND_NE: ok = (v != wp->cond_val); break;
@@ -1253,19 +1339,24 @@ void remote_debug_memref(UINT32 adr, int length, int write)
 	}
 
 	for (i = 0; i < trace_addr_count; i++) {
-		if (trace_addr_banks[i] != -1 && current_bank != trace_addr_banks[i])
+		const trace_range_t *r = &trace_ranges[i];
+		if (r->bank != -1 && current_bank != r->bank)
 			continue;
-		if (adr < trace_addrs[i] + 1 && trace_addrs[i] < adr + (UINT32)length) {
+		if (!(r->mode & (write ? REMOTE_DEBUG_WP_WRITE : REMOTE_DEBUG_WP_READ)))
+			continue;
+		if (ranges_overlap(adr, (UINT32)length, r->adr, (UINT32)r->len)) {
 			trace_entry_t *e = &trace_log[trace_head];
 			e->adr = adr;
 			e->length = length;
 			e->write = write;
+			e->value = data;
 			e->cpunum = active_cpu;
 			e->pc = activecpu_get_reg(REG_PC);
 			e->bank = current_bank;
 			trace_head = (trace_head + 1) % TRACE_LOG_SIZE;
 			if (trace_count < TRACE_LOG_SIZE)
 				trace_count++;
+			trace_total++;
 			break;
 		}
 	}
@@ -1362,15 +1453,21 @@ void remote_debug_get_trace(char **buffer, int *len)
 	remote_debug_lock();
 	sb_appendf(&sb, "{\"watched\": [");
 	for (i = 0; i < trace_addr_count; i++)
-		sb_appendf(&sb, "%s{\"addr\": %u, \"bank\": %d}",
-		           (i > 0) ? "," : "", trace_addrs[i], trace_addr_banks[i]);
-	sb_appendf(&sb, "], \"logs\": [");
+		sb_appendf(&sb, "%s{\"addr\": %u, \"bank\": %d, \"len\": %d, \"mode\": %d}",
+		           (i > 0) ? "," : "", trace_ranges[i].adr, trace_ranges[i].bank,
+		           trace_ranges[i].len, trace_ranges[i].mode);
+	sb_appendf(&sb, "], \"total\": %u, \"logs\": [", trace_total);
 	for (i = 0; i < trace_count; i++) {
 		int idx = (trace_head - trace_count + i + TRACE_LOG_SIZE) % TRACE_LOG_SIZE;
 		const trace_entry_t *e = &trace_log[idx];
+		char value[16];
+		if (e->write)
+			snprintf(value, sizeof(value), "%u", e->value);
+		else
+			strcpy(value, "null");
 		sb_appendf(&sb,
-			"%s{\"cpu\": %d, \"pc\": %u, \"adr\": %u, \"len\": %d, \"write\": %d, \"bank\": %d}",
-			(i > 0) ? "," : "", e->cpunum, e->pc, e->adr, e->length, e->write, e->bank);
+			"%s{\"cpu\": %d, \"pc\": %u, \"adr\": %u, \"len\": %d, \"write\": %d, \"value\": %s, \"bank\": %d}",
+			(i > 0) ? "," : "", e->cpunum, e->pc, e->adr, e->length, e->write, value, e->bank);
 	}
 	sb_appendf(&sb, "]}");
 	remote_debug_unlock();

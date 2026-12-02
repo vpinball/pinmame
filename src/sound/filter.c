@@ -12,17 +12,20 @@
   #if defined(__SSE3__) || defined(__AVX__)
    #include <pmmintrin.h> // for _mm_hadd_ps
   #endif
+  #define mm_reverse_ps(a) _mm_shuffle_ps(a, a, _MM_SHUFFLE(0, 1, 2, 3))
  #else // Arm Neon
   #include "../../ext/sse2neon.h"
+  // NEON for the shuffle: sse2neon has it as a C++ lambda on MSVC, and its generic one is a switch
+  #define mm_reverse_ps(a) vreinterpretq_m128_f32(vrev64q_f32(vcombine_f32(vget_high_f32(vreinterpretq_f32_m128(a)), vget_low_f32(vreinterpretq_f32_m128(a)))))
  #endif
- #if !defined(_MSC_VER) || !defined(_WIN32) || defined(__clang__)
-     typedef union __attribute__ ((aligned (16))) Windows__m128
+ #if defined(_MSC_VER) && !defined(__clang__) && (defined(_M_IX86) || defined(_M_X64)) && !defined(_M_ARM64EC)
+     #define USE_WINDOWS_CODE // MSVC's x86 __m128 is a union with m128_f32
+ #else
+     typedef union Windows__m128 // 16-byte aligned by its __m128 member
      {
          __m128 v;
          float m128_f32[4];
      } Windows__m128;
- #else
-     #define USE_WINDOWS_CODE
  #endif
 #endif
 
@@ -114,7 +117,7 @@ float filter_compute(const filter* f, const filter_state* s) {
                 xprevj = _mm_shuffle_ps(xprevj, xprevj, _MM_SHUFFLE(0, 1, 2, 3));
 #else
                 xprevj.v = _mm_loadu_ps(xprev + j);
-                xprevj.v = _mm_shuffle_ps(xprevj.v, xprevj.v, _MM_SHUFFLE(0, 1, 2, 3));
+                xprevj.v = mm_reverse_ps(xprevj.v);
 #endif
                 j += 4;
                 if (j == order)

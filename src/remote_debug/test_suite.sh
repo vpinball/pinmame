@@ -44,6 +44,16 @@ assert_status() {
     if [ "$code" == "$2" ]; then echo "  [PASS] $3"; else fail "$3 (expected HTTP $2, got $code)"; fi
 }
 
+# wait_paused SECONDS: poll until the emulator halts; fails after SECONDS
+wait_paused() {
+    local i
+    for i in $(seq 1 $(($1 * 10))); do
+        [[ "$(curl -s "$BASE/api/info" | tr -d ' ')" == *'"paused":1'* ]] && return 0
+        sleep 0.1
+    done
+    return 1
+}
+
 echo "1. Info & core connectivity..."
 INFO=$(curl -s "$BASE/api/info")
 assert_contains "$INFO" "$ROM" "Game name"
@@ -142,7 +152,29 @@ echo "12. Memory trace..."
 curl -s "$BASE/api/debugger/trace?cmd=clear" > /dev/null
 curl -s "$BASE/api/debugger/trace?cmd=add&addr=0100" > /dev/null
 TRACE=$(curl -s "$BASE/api/debugger/trace" | tr -d ' ')
-assert_contains "$TRACE" '"watched":[{"addr":256,"bank":-1}]' "Trace address registered"
+assert_contains "$TRACE" '"watched":[{"addr":256,"bank":-1,"len":1,"mode":3}]' "Trace address registered"
+curl -s "$BASE/api/debugger/trace?cmd=add&addr=0000&len=0x2000&mode=2" > /dev/null
+curl -s "$BASE/api/debugger/control?cmd=resume" > /dev/null
+sleep 0.5
+curl -s "$BASE/api/debugger/control?cmd=pause" > /dev/null
+TRACE=$(curl -s "$BASE/api/debugger/trace" | tr -d ' ')
+assert_contains "$TRACE" '{"addr":0,"bank":-1,"len":8192,"mode":2}' "Trace range registered"
+assert_contains "$TRACE" '"write":1,"value":' "Trace logs the written value"
+assert_status "$BASE/api/debugger/trace?cmd=add&addr=0000&mode=4" 400 "400 on bad trace mode"
+curl -s "$BASE/api/debugger/trace?cmd=clear" > /dev/null
+# the range must fit in the 16 bit address space, without wrapping
+assert_status "$BASE/api/debugger/trace?cmd=add&addr=FFFF&len=1" 200 "Trace range at the top of the address space"
+assert_status "$BASE/api/debugger/trace?cmd=add&addr=FFFF&len=2" 400 "400 on trace range past the address space"
+assert_status "$BASE/api/debugger/trace?cmd=add&addr=FFFFFFFF&len=0x10" 400 "400 on trace range that wraps"
+# 128 ranges at most; one more is refused, not dropped
+curl -s "$BASE/api/debugger/trace?cmd=clear" > /dev/null
+for i in $(seq 0 127); do
+    curl -s "$BASE/api/debugger/trace?cmd=add&addr=$(printf '%X' $((0x3000 + i)))&mode=2" > /dev/null
+done
+assert_status "$BASE/api/debugger/trace?cmd=add&addr=3080" 400 "400 when the trace table is full"
+N=$(curl -s "$BASE/api/debugger/trace" | python3 -c "import json,sys;print(len(json.load(sys.stdin)['watched']))")
+[ "$N" == "128" ] && echo "  [PASS] Trace table holds 128 ranges" || fail "trace table holds $N ranges, expected 128"
+curl -s "$BASE/api/debugger/trace?cmd=clear" > /dev/null
 
 echo "12b. Bank-aware memory access..."
 # The 0x4000-0x7FFF window is bank-switched ROM; reading it with an explicit
@@ -155,6 +187,14 @@ PRIMEB=$(curl -s "$BASE/api/debugger/memory?addr=8000&size=4&bank=10" | tr -d ' 
 DATA_A=$(echo "$PRIME" | grep -oE '"data":\[[0-9,]*\]')
 DATA_B=$(echo "$PRIMEB" | grep -oE '"data":\[[0-9,]*\]')
 [ "$DATA_A" == "$DATA_B" ] && echo "  [PASS] Prime area (0x8000) ignores bank" || fail "prime area differs with bank ($DATA_A vs $DATA_B)"
+# Games write the full bank number (0x20-0x3D with a 512K ROM like taf_l7);
+# the hardware decodes only the bits the ROM size needs. Every WPC ROM bank
+# starts with its own bank number, so reading/finding through that number
+# must see the bank's page, not run past the ROM region.
+BID=$(curl -s "$BASE/api/debugger/memory?addr=4000&size=1&bank=30" | tr -d ' ')
+assert_contains "$BID" '"data":[48]' "Banked read selects the ROM page of bank 0x30"
+BFIND=$(curl -s "$BASE/api/debugger/memory/find?pattern=30&addr=4000&size=1&bank=30" | tr -d ' ')
+assert_contains "$BFIND" '"found":16384' "Banked find selects the ROM page of bank 0x30"
 WPB=$(curl -s "$BASE/api/debugger/watchpoints?cmd=add&addr=5120&len=2&mode=1&bank=20"; curl -s "$BASE/api/debugger/points" | tr -d ' ')
 assert_contains "$WPB" '"addr":20768,"len":2,"mode":1,"bank":32' "Banked watchpoint stored"
 curl -s "$BASE/api/debugger/watchpoints?cmd=clear" > /dev/null
@@ -279,6 +319,14 @@ EXEC=$(echo "$COV" | sed -n 's/.*"executed": *\([0-9]*\).*/\1/p')
 [ "$EXEC" -gt 0 ] && echo "  [PASS] Coverage recorded $EXEC addresses" || fail "coverage executed 0"
 COVR=$(curl -s "$BASE/api/debugger/coverage?addr=8000&size=8" | tr -d ' ')
 assert_contains "$COVR" '"executed":[' "Coverage region query"
+# banked code is recorded per bank (indexed by the bank's ROM page)
+PAGED=0
+for b in $(seq 32 61); do
+    N=$(curl -s "$BASE/api/debugger/coverage?addr=4000&size=16384&bank=$(printf '%x' "$b")" |
+        python3 -c "import json,sys;print(sum(json.load(sys.stdin)['executed']))")
+    PAGED=$((PAGED + N))
+done
+[ "$PAGED" -gt 0 ] && echo "  [PASS] Banked code coverage recorded ($PAGED addresses)" || fail "no coverage in the banked ROM window"
 
 echo "20d. Tracepoints (log & continue)..."
 # resume, find a hot address from the trace, trace it, confirm it logs without halting
@@ -305,8 +353,8 @@ curl -s "$BASE/api/debugger/scan?cmd=filter&op=changed" > /dev/null; sleep 1
 CH=$(curl -s "$BASE/api/debugger/scan?cmd=filter&op=changed" | python3 -c "import json,sys;r=json.load(sys.stdin)['results'];print('%X'%r[0]['addr']) if r else print('')")
 curl -s "$BASE/api/debugger/watchpoints?cmd=clear" > /dev/null
 if [ -n "$CH" ]; then
-    # impossible condition: must NOT halt
-    curl -s "$BASE/api/debugger/watchpoints?cmd=add&addr=$CH&mode=2&cond=eq&val=FF" > /dev/null
+    # impossible condition (a byte is never above FF): must NOT halt
+    curl -s "$BASE/api/debugger/watchpoints?cmd=add&addr=$CH&mode=2&cond=gt&val=FF" > /dev/null
     curl -s "$BASE/api/debugger/control?cmd=resume" > /dev/null; sleep 1.5
     P=$(curl -s "$BASE/api/info" | tr -d ' ')
     assert_contains "$P" '"paused":0' "Value-cond WP (impossible) keeps running"
@@ -317,6 +365,24 @@ if [ -n "$CH" ]; then
     P=$(curl -s "$BASE/api/info" | tr -d ' ')
     assert_contains "$P" '"paused":1' "Value-cond WP (achievable) halts"
     curl -s "$BASE/api/debugger/watchpoints?cmd=clear" > /dev/null
+    # the condition is tested on the value being written: with cond=ne and
+    # the current value, the next write that changes the byte halts (testing
+    # the old byte, as before, it never would), and once halted the byte
+    # holds the value written. Poll with a bound instead of a fixed wait
+    curl -s "$BASE/api/debugger/control?cmd=pause" > /dev/null
+    OLD=$(curl -s "$BASE/api/debugger/memory?addr=$CH&size=1" | python3 -c "import json,sys;print(json.load(sys.stdin)['data'][0])")
+    curl -s "$BASE/api/debugger/trace?cmd=clear" > /dev/null
+    curl -s "$BASE/api/debugger/trace?cmd=add&addr=$CH&mode=2" > /dev/null
+    curl -s "$BASE/api/debugger/watchpoints?cmd=add&addr=$CH&mode=2&cond=ne&val=$(printf '%X' "$OLD")" > /dev/null
+    curl -s "$BASE/api/debugger/control?cmd=resume" > /dev/null
+    wait_paused 10 || fail "Value-cond WP on the written value did not halt within 10 s"
+    echo "  [PASS] Value-cond WP on the written value halts"
+    M=$(curl -s "$BASE/api/debugger/memory?addr=$CH&size=1" | python3 -c "import json,sys;print(json.load(sys.stdin)['data'][0])")
+    V=$(curl -s "$BASE/api/debugger/trace" | python3 -c "import json,sys;l=[e for e in json.load(sys.stdin)['logs'] if e['value']!=$OLD];print(l[-1]['value'] if l else '')")
+    [ "$M" != "$OLD" ] && [ "$M" == "$V" ] && echo "  [PASS] Value-cond WP halts on the write that sets the value" \
+        || fail "Value-cond WP halted with $M at $CH (was $OLD, written $V)"
+    curl -s "$BASE/api/debugger/watchpoints?cmd=clear" > /dev/null
+    curl -s "$BASE/api/debugger/trace?cmd=clear" > /dev/null
 else
     echo "  [INFO] no churning byte found, skipped"
 fi

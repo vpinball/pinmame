@@ -521,7 +521,7 @@ static MACHINE_INIT(by6803) {
   memset(&locals, 0, sizeof(locals));
   locals.old_lampadr = 0x0f;
   sndbrd_0_init(core_gameData->hw.soundBoard,1,memory_region(REGION_SOUND1),NULL,by6803_soundLED);
-  sndbrd_logData(0, 0); // port2_w logs the sound commands
+  sndbrd_logData(0, SNDBRD_DATALOG_LEGACY); // port2_w logs the sound commands; old AltSound packs use the data writes
   pia_config(BY6803_PIA0, PIA_STANDARD_ORDERING, &piaIntf[0]);
   pia_config(BY6803_PIA1, PIA_STANDARD_ORDERING, &piaIntf[1]);
   locals.vblankCount = 1;
@@ -529,8 +529,8 @@ static MACHINE_INIT(by6803) {
 
   // Initialize PWM outputs
   coreGlobals.nLamps = 64 + core_gameData->hw.lampCol * 8;
-  core_set_pwm_output_type(CORE_MODOUT_LAMP0, 48, CORE_MODOUT_BULB_44_20V_AC_POS_BY);
-  core_set_pwm_output_type(CORE_MODOUT_LAMP0 + 48, 48, CORE_MODOUT_BULB_44_20V_AC_NEG_BY);
+  core_set_pwm_output_type(CORE_MODOUT_LAMP0, 48, CORE_MODOUT_BULB_44_10V_AC_POS_BY);
+  core_set_pwm_output_type(CORE_MODOUT_LAMP0 + 48, 48, CORE_MODOUT_BULB_44_10V_AC_NEG_BY);
   if (coreGlobals.nLamps > 96) // Should always be 96 (3x15 x 2 phases), just put there for safety, but the lamps are wrong
     core_set_pwm_output_type(CORE_MODOUT_LAMP0 + 96, coreGlobals.nLamps - 96, CORE_MODOUT_BULB_44_20V_DC_CC);
   coreGlobals.nSolenoids = CORE_FIRSTCUSTSOL - 1 + core_gameData->hw.custSol;

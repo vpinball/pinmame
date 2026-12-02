@@ -1924,6 +1924,18 @@ SOURCE=.\src\windows\winprefix.h
 # Begin Group "sims"
 
 # PROP Default_Filter ""
+# Begin Group "atari"
+
+# PROP Default_Filter ""
+# Begin Group "prelim_atari"
+
+# PROP Default_Filter ""
+# Begin Source File
+
+SOURCE=.\src\wpc\sims\atari\prelim\fourx4.c
+# End Source File
+# End Group
+# End Group
 # Begin Group "s11"
 
 # PROP Default_Filter ""
@@ -2193,7 +2205,19 @@ SOURCE=.\src\wpc\sims\se\prelim\monopoly.c
 # PROP Default_Filter ""
 # Begin Source File
 
+SOURCE=.\src\wpc\sims\sleic\bikerace.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\src\wpc\sims\sleic\iomoon.c
+# End Source File
+# End Group
+# Begin Group "spinb"
+
+# PROP Default_Filter ""
+# Begin Source File
+
+SOURCE=.\src\wpc\sims\spinb\vrnwrld.c
 # End Source File
 # End Group
 # End Group

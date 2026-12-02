@@ -91,6 +91,12 @@
     <Filter Include="Source Files\PinMAME\sims">
       <UniqueIdentifier>{06912acb-374d-4cb0-bcf0-39d30c743545}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\PinMAME\sims\atari">
+      <UniqueIdentifier>{7a4f1c80-6d2b-4e09-9f3a-21c6b5e84d17}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\PinMAME\sims\atari\prelim_atari">
+      <UniqueIdentifier>{b35e9d42-8c17-4a6f-93d5-0e7418aa52c9}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\PinMAME\sims\s11">
       <UniqueIdentifier>{fd386b5d-5f8c-4b77-a099-cdce1d5ad550}</UniqueIdentifier>
     </Filter>
@@ -123,6 +129,9 @@
     </Filter>
     <Filter Include="Source Files\PinMAME\sims\sleic">
       <UniqueIdentifier>{9bb9e8b5-f978-4f71-b513-3096395d89aa}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="Source Files\PinMAME\sims\spinb">
+      <UniqueIdentifier>{1b9b4ef3-c29f-42f9-a5da-5cc108bb0536}</UniqueIdentifier>
     </Filter>
     <Filter Include="Source Files\VC">
       <UniqueIdentifier>{e8357ea1-f871-4a99-a78a-db479367dad4}</UniqueIdentifier>
@@ -948,6 +957,9 @@
     <ClCompile Include="..\src\wpc\pinheck\board.c">
       <Filter>Source Files\PinMAME</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\wpc\sims\atari\prelim\fourx4.c">
+      <Filter>Source Files\PinMAME\sims\atari\prelim_atari</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\wpc\sims\pinheck\dominos.c">
       <Filter>Source Files\PinMAME</Filter>
     </ClCompile>
@@ -1269,8 +1281,14 @@
     <ClCompile Include="..\src\wpc\sims\se\prelim\monopoly.c">
       <Filter>Source Files\PinMAME\sims\se\prelim_se</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\wpc\sims\sleic\bikerace.c">
+      <Filter>Source Files\PinMAME\sims\sleic</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\wpc\sims\sleic\iomoon.c">
       <Filter>Source Files\PinMAME\sims\sleic</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\wpc\sims\spinb\vrnwrld.c">
+      <Filter>Source Files\PinMAME\sims\spinb</Filter>
     </ClCompile>
     <ClCompile Include="..\src\vc\dirent.c">
       <Filter>Source Files\VC</Filter>
@@ -1348,6 +1366,12 @@
       <Filter>Source Files\external\zlib</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\ymfm\ymfm_opl.cpp">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\ymfm\ymfm_opn.cpp">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\ymfm\ymfm_ssg.cpp">
       <Filter>Source Files\external\ymfm</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\ymfm\ymfm_adpcm.cpp">
@@ -2037,6 +2061,12 @@
       <Filter>Source Files\external\vgm</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\ymfm\ymfm_opm.h">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\ymfm\ymfm_opn.h">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\ymfm\ymfm_ssg.h">
       <Filter>Source Files\external\ymfm</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zlib\crc32.h">

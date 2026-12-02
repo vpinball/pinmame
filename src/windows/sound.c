@@ -39,7 +39,7 @@
   #include <xmmintrin.h>
   #include <emmintrin.h>
  #else // Arm Neon
-  #include "../sse2neon.h"
+  #include "../../ext/sse2neon.h"
  #endif
 #endif
 
@@ -174,7 +174,7 @@ static void			dsound_destroy_buffers(void);
 INLINE int bytes_in_stream_buffer(void)
 {
 	DWORD play_position, write_position;
-	IDirectSoundBuffer_GetCurrentPosition(stream_buffer, &play_position, &write_position);
+	const HRESULT result = IDirectSoundBuffer_GetCurrentPosition(stream_buffer, &play_position, &write_position);
 	if (stream_buffer_in > play_position)
 		return stream_buffer_in - play_position;
 	else
@@ -196,6 +196,7 @@ int osd_start_audio_stream(int stereo)
 	consecutive_lows = 0;
 	consecutive_mids = 0;
 	consecutive_highs = 0;
+	current_adjustment = 0; // left over from a previous game otherwise, with sound disabled it would wrap samples_this_frame around
 
 	is_stereo = stereo;
 
@@ -391,7 +392,7 @@ int osd_update_audio_stream(INT16 *buffer)
 		if(!is_stereo && force_mono_to_stereo)
 		{
 			int i;
-			for (i = 0; i < input_bytes/2; ++i)
+			for (i = 0; i < (int)samples_this_frame; ++i)
 				mix_buffer[i*2] = mix_buffer[i*2+1] = buffer[i];
 			buffer = mix_buffer;
 		}
@@ -400,7 +401,7 @@ int osd_update_audio_stream(INT16 *buffer)
 		{
 			const float vgf = (float)volume_gain;
 			int i;
-			for (i = 0; i < input_bytes; ++i)
+			for (i = 0; i < input_bytes / 2; ++i) // INT16s
 			{
 #if defined(RESAMPLER_SSE_OPT)
  #if (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64) || defined(__ia64__) || defined(__x86_64__)

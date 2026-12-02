@@ -295,9 +295,10 @@ static void p2k_sync_io(void) {
                          | (solenoids2 & (UINT32)P2K_FLIPSOLMASK);
 
   /* Published whether or not the integrator is also running, which is what wpc.c and se.c do: with
-     CORE_MODOUT_SOL_2_STATE's fastOn set it writes these same words itself on every edge, so the
-     two overlap and the more recent writer wins. Standing aside instead was tried and is worse -
-     the accumulators then never reset, and drivers 37-48 go stale in a word p2k_getSol() reads */
+     CORE_MODOUT_SOL_2_STATE's fastOn set it also writes drivers 1-32 into solenoids on every edge, so
+     the two overlap and the more recent writer wins. solenoids2 is only written here (p2k_initPwm()
+     turns fastOn off for those slots). Standing aside instead was tried and is worse - the
+     accumulators then never reset, and drivers 37-48 go stale in a word p2k_getSol() reads */
   if ((p2klocals.tick % P2K_SOLSMOOTH) == 0) {
     coreGlobals.solenoids  = p2klocals.solAcc;
     coreGlobals.solenoids2 = (coreGlobals.solenoids2 & (UINT32)P2K_FLIPSOLMASK)
@@ -435,7 +436,13 @@ static PINMAME_VIDEO_UPDATE(p2k_video) {
   static UINT32 frame[P2K_MAX_PIXELS];
   unsigned width, height, success, fast_path_success;
 
-  success = p2k_pinmame_frame(frame, P2K_MAX_PIXELS, &width, &height, (bitmap->depth != 32), &fast_path_success);
+  {
+    /* uses copies: as the addresses of width/height are taken, the compiler reloads them after
+       each pixel written below, and the loops then would not vectorize */
+    unsigned w = 0, h = 0;
+    success = p2k_pinmame_frame(frame, P2K_MAX_PIXELS, &w, &h, (bitmap->depth != 32), &fast_path_success);
+    width = w; height = h;
+  }
   if (!success || !width || !height) { fillbitmap(bitmap, 0, cliprect); return; }
   if (!video_mode_announced) {
     video_mode_announced = 1;
@@ -466,7 +473,7 @@ static PINMAME_VIDEO_UPDATE(p2k_video) {
     const UINT32 * const __restrict below = (y + 1 < height) ? &frame[(height - 2 - y) * width] : src;
 #endif
     for (unsigned d = 0; d < P2K_LINE_DOUBLE; d++) {
-      const unsigned ty = y * P2K_LINE_DOUBLE + d;
+      UINT16 * const __restrict dst = (UINT16 *)bitmap->line[y * P2K_LINE_DOUBLE + d];
 #if P2K_LINE_INTERPOLATE
       const UINT32 * const __restrict other = d ? below : src;
 #endif
@@ -478,7 +485,7 @@ static PINMAME_VIDEO_UPDATE(p2k_video) {
 #else
         const UINT16 rgb = src[x];
 #endif
-        ((UINT16 *)bitmap->line[ty])[x] = rgb;
+        dst[x] = rgb;
       }
     }
   }
@@ -497,27 +504,35 @@ static PINMAME_VIDEO_UPDATE(p2k_video) {
     const UINT32 * const __restrict below = (y + 1 < height) ? &frame[(height - 2 - y) * width] : src;
 #endif
     for (unsigned d = 0; d < P2K_LINE_DOUBLE; d++) {
-      const unsigned ty = y * P2K_LINE_DOUBLE + d;
+      void * const dst = bitmap->line[y * P2K_LINE_DOUBLE + d];
 #if P2K_LINE_INTERPOLATE
       /* d == 0 is the machine's own line - averaged with itself, so copied exactly. d == 1 is
          the new line, and averaging is all that separates the two cases */
       const UINT32 * const __restrict other = d ? below : src;
-#endif
-      for (unsigned x = 0; x < width; x++) {
-#if P2K_LINE_INTERPOLATE
-        const UINT32 srcx = src[x];
-        const UINT32 otherx = other[x];
-        const UINT32 rgb = P2K_AVG2(srcx, otherx);
+#define P2K_PIXEL(x) P2K_AVG2(src[x], other[x])
 #else
-        const UINT32 rgb = src[x];
+#define P2K_PIXEL(x) src[x]
 #endif
-        if (bitmap->depth == 32)
-          ((UINT32 *)bitmap->line[ty])[x] = rgb;
-        else /* 15 bit direct: RGB555 */
-          ((UINT16 *)bitmap->line[ty])[x] = (UINT16)((((rgb >> 19) & 0x1f) << 10) |
-                                                     (((rgb >> 11) & 0x1f) << 5) |
-                                                      ((rgb >> 3) & 0x1f));
+      /* the depth tested per row, so the loops vectorize */
+      if (bitmap->depth == 32) {
+#if P2K_LINE_INTERPOLATE
+        UINT32 * const __restrict dst32 = (UINT32 *)dst;
+        for (unsigned x = 0; x < width; x++)
+          dst32[x] = P2K_PIXEL(x);
+#else
+        memcpy(dst, src, width * sizeof(UINT32));
+#endif
       }
+      else { /* 15 bit direct: RGB555 */
+        UINT16 * const __restrict dst16 = (UINT16 *)dst;
+        for (unsigned x = 0; x < width; x++) {
+          const UINT32 rgb = P2K_PIXEL(x);
+          dst16[x] = (UINT16)((((rgb >> 19) & 0x1f) << 10) |
+                              (((rgb >> 11) & 0x1f) << 5) |
+                               ((rgb >> 3) & 0x1f));
+        }
+      }
+#undef P2K_PIXEL
     }
   }
   height *= P2K_LINE_DOUBLE;          /* from here on, what is in the bitmap */
@@ -713,10 +728,10 @@ MACHINE_DRIVER_START(p2k)
 	   It is a scheduler callback, which is exactly what wpc.c and se.c use theirs for */
 	MDRV_CPU_VBLANK_INT(p2k_vblank, 1)
 	MDRV_IMPORT_FROM(wmssnd_dcs3)
-	/* 480 rows, not the 240 the frame buffer holds: core_initDisplaySize() forces the visible
-	   height to Machine->drv->screen_height, so the layout's row count alone does not size the window. See P2K_LINE_DOUBLE */
-	MDRV_SCREEN_SIZE(640, 240 * P2K_LINE_DOUBLE)
-	MDRV_VISIBLE_AREA(0, 639, 0, 240 * P2K_LINE_DOUBLE - 1)
+	/* The video's 480 rows (the frame buffer's 240, see P2K_LINE_DOUBLE), then the core's status display.
+	   core_initDisplaySize() sizes the window from screen_height, not from the layout; DMD only cuts it to the video */
+	MDRV_SCREEN_SIZE(640, 240 * P2K_LINE_DOUBLE + CORE_STATUSROWS)
+	MDRV_VISIBLE_AREA(0, 639, 0, 240 * P2K_LINE_DOUBLE + CORE_STATUSROWS - 1)
 	MDRV_VIDEO_ATTRIBUTES(VIDEO_TYPE_RASTER | VIDEO_RGB_DIRECT)
 MACHINE_DRIVER_END
 
@@ -894,6 +909,7 @@ static SWITCH_UPDATE(p2k) {
 			((in   & 0x0002) ? 0x04              : 0) |
 			((in   & 0x0004) ? 0x80              : 0);
 
+		/* Assigns the whole byte, so bit 0x08 (no key, no known switch) is cleared as well, unlike WPC which only masks the bits it uses */
 		coreGlobals.swMatrix[11] =
 			((in   & 0x0800) ? P2K_CAB_SLAMTILT  : 0) |
 			((in   & 0x0100) ? P2K_CAB_COINDOOR  : 0) |
@@ -2272,6 +2288,10 @@ static void p2k_initPwm(void) {
   coreGlobals.nSolenoids = CORE_FIRSTCUSTSOL - 1 + P2K_CUSTSOL_COUNT;
   coreGlobals.hasModulatedFlippers = TRUE;
   core_set_pwm_output_type(CORE_MODOUT_SOL0, coreGlobals.nSolenoids, CORE_MODOUT_SOL_2_STATE);
+  /* Slots 33 and up (flippers at 45-48, custom solenoids 51-62): not fast on, which would write slot & 31 of solenoids2,
+     while this driver keeps its own layout there (bit 0 = driver 33, see p2k_getSol), so the flippers would land on
+     drivers 45-48. p2k_sync_io() publishes those bits itself */
+  core_set_pwm_output_type(CORE_MODOUT_SOL0 + 32, coreGlobals.nSolenoids - 32, CORE_MODOUT_LEGACY_SOL_2_STATE);
 
   for (i = 0; coils[i].name; i++) {
     if (coils[i].dev == P2K_DEV_BULB_89)

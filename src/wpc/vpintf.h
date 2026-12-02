@@ -50,7 +50,7 @@ int vp_getLampIndex(int lampNo);
 /*------------------------------------
 /  set status of a switch (0=off, !0=on)
 /-------------------------------------*/
-INLINE void vp_putSwitch(int swNo, int newStat) { core_setSw(swNo, newStat); }
+INLINE void vp_putSwitch(int swNo, int newStat) { core_setHostSw(swNo, newStat); }
 
 /*------------------------------------
 /  get status of a switch (0=off, !0=on)
@@ -73,6 +73,12 @@ int vp_getGI(int giNo);
 /  returns number of changed lamps
 /-------------------------------------*/
 int vp_getChangedLamps(vp_tChgLamps chgStat);
+
+/*-------------------------------------------
+/  highest lamp number vp_getChangedLamps can report for the running game
+/  (0 without a lamp conversion)
+/-------------------------------------*/
+int vp_getMaxLampNo(void);
 
 /*-------------------------------------------
 /  get all solenoids changed since last call

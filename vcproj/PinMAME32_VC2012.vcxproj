@@ -197,7 +197,7 @@
       <FloatingPointModel>Fast</FloatingPointModel>
       <FloatingPointExceptions>false</FloatingPointExceptions>
       <RuntimeTypeInfo>false</RuntimeTypeInfo>
-      <ExceptionHandling>false</ExceptionHandling>
+      <ExceptionHandling>Sync</ExceptionHandling>
     </ClCompile>
     <ResourceCompile>
       <PreprocessorDefinitions>NDEBUG;_WIN32_IE=0x0400;%(PreprocessorDefinitions)</PreprocessorDefinitions>
@@ -250,7 +250,7 @@
       <FavorSizeOrSpeed>Speed</FavorSizeOrSpeed>
       <OmitFramePointers>true</OmitFramePointers>
       <EnableFiberSafeOptimizations>true</EnableFiberSafeOptimizations>
-      <ExceptionHandling>false</ExceptionHandling>
+      <ExceptionHandling>Sync</ExceptionHandling>
       <BufferSecurityCheck>false</BufferSecurityCheck>
       <FloatingPointModel>Fast</FloatingPointModel>
       <FloatingPointExceptions>false</FloatingPointExceptions>
@@ -544,6 +544,8 @@ copy "$(TargetDir)$(TargetName).pdb" "$(ProjectDir)"
     <ClCompile Include="..\ext\ymfm\ymfm_adpcm.cpp" />
     <ClCompile Include="..\ext\ymfm\ymfm_opl.cpp" />
     <ClCompile Include="..\ext\ymfm\ymfm_opm.cpp" />
+    <ClCompile Include="..\ext\ymfm\ymfm_opn.cpp" />
+    <ClCompile Include="..\ext\ymfm\ymfm_ssg.cpp" />
     <ClCompile Include="..\ext\ymfm\ymfm_pcm.cpp" />
     <ClCompile Include="..\ext\zlib\adler32.c" />
     <ClCompile Include="..\ext\zlib\compress.c" />
@@ -1141,6 +1143,7 @@ copy "$(TargetDir)$(TargetName).pdb" "$(ProjectDir)"
     <ClCompile Include="..\src\wpc\recelgames.c" />
     <ClCompile Include="..\src\wpc\pinheck.c" />
     <ClCompile Include="..\src\wpc\pinheckgames.c" />
+    <ClCompile Include="..\src\wpc\sims\atari\prelim\fourx4.c" />
     <ClCompile Include="..\src\wpc\sims\pinheck\amh.c" />
     <ClCompile Include="..\src\wpc\pinheck\dmd.c">
       <ObjectFileName Condition="'$(Configuration)|$(Platform)'=='Debug with MAME Debugger|Win32'">$(IntDir)pinheck\</ObjectFileName>
@@ -1379,7 +1382,9 @@ copy "$(TargetDir)$(TargetName).pdb" "$(ProjectDir)"
     <ClCompile Include="..\src\wpc\sims\se\prelim\elvis.c" />
     <ClCompile Include="..\src\wpc\sims\se\prelim\harley.c" />
     <ClCompile Include="..\src\wpc\sims\se\prelim\monopoly.c" />
+    <ClCompile Include="..\src\wpc\sims\sleic\bikerace.c" />
     <ClCompile Include="..\src\wpc\sims\sleic\iomoon.c" />
+    <ClCompile Include="..\src\wpc\sims\spinb\vrnwrld.c" />
     <ClCompile Include="..\src\vc\dirent.c" />
     <ClCompile Include="..\src\ui\audit32.c" />
     <ClCompile Include="..\src\ui\bitmask.c" />
@@ -1406,6 +1411,8 @@ copy "$(TargetDir)$(TargetName).pdb" "$(ProjectDir)"
   <ItemGroup>
     <ClInclude Include="..\ext\vgm\vgmwrite.h" />
     <ClInclude Include="..\ext\ymfm\ymfm_opm.h" />
+    <ClInclude Include="..\ext\ymfm\ymfm_opn.h" />
+    <ClInclude Include="..\ext\ymfm\ymfm_ssg.h" />
     <ClInclude Include="..\ext\zlib\crc32.h" />
     <ClInclude Include="..\ext\zlib\deflate.h" />
     <ClInclude Include="..\ext\zlib\gzguts.h" />

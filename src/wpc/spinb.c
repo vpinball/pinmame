@@ -163,6 +163,7 @@ SND CPU #2 8255 PPI
 #include "sound/msm5205.h"
 #include "core.h"
 #include "sndbrd.h"
+#include "snd_cmd.h"
 #include "spinb.h"
 
 //#define VERBOSE
@@ -178,6 +179,14 @@ SND CPU #2 8255 PPI
 //Set to 1 to display DMD from RAM, otherwise, it uses Serial Port Data (more accurate, but flicker problem)
 #define DMD_FROM_RAM 0
 
+/* The schematics of Mach 2, Jolly Park and Verne's World all draw a 5 MHz crystal divided by two
+   for the main Z80 and a 16 MHz crystal for the display 80C31, but the ROMs only work right at the
+   values below (5 MHz / 20 MHz):
+   - the game code counts 256 IRQ ticks per second (Mach 2's manual gives its New Shot times as
+     10/12/15 s = $09FF/$0BFF/$0EFF ticks, the timer constants of the later games are $xxFF too);
+     at 2.5 MHz the IRQ handler takes 4.7-6.8 ms, longer than a 256 Hz period, at 5 MHz it fits
+   - with the display at 16 MHz, Jolly Park's attract mode stalls the main CPU for seconds at a time
+     (waiting for the display to drop STAT 3) from ~225 Hz IRQ on; at 20 MHz it is clean up to ~265 Hz */
 #define SPINB_Z80CPU_FREQ   5000000 /* should be  2500000 2.5 MHz, tweaked for playability */
 #define SPINB_8051CPU_FREQ 20000000 /* should be 16000000  16 MHz, tweaked for playability */
 
@@ -306,6 +315,10 @@ static struct {
 enum DMDSTATUSCODE { IDLE=0, SB_ERROR, UNKNOWN, BUSY };
 #define DMDSTATUS (SPINBlocals.DMDStat1*2 + SPINBlocals.DMDStat0)
 
+// 80C31 port 1 bits on the display board
+enum P1BITS { RAMCE=0, DESP=1, RDATA=2, ROWCK=3, COLATCH=4, READY=5, STAT0=6, STAT1=7 };
+#define GETBIT(value,bitno) (((value) >> (bitno)) & 1)
+
 /* -------------------*/
 /* --- Interfaces --- */
 /* -------------------*/
@@ -334,7 +347,11 @@ static struct MSM5205interface SPINB_msm5205Int = { // Bushido, Mach 2
 
 /* PC5 drives S1 on both chips (S2 is tied low per the schematic), so the two reachable
    rates are the S2=L pair of the datasheet table: /160 and /80. Which two frequencies
-   that actually is, depends on the crystal (i.e. needs confirmation):
+   that actually is, depends on the crystal. The Verne's World and Jolly Park schematics print
+   640kHz, but the sample data says otherwise: the play routine always sets S1 high, and the
+   English speech callouts of Verne's World ("Extra ball", "Super jackpot", "You're entering
+   Verne's World", ...) only come out as words at 16KHz (checked with speech recognition on samples
+   decoded straight from the ROM). Feeding 16KHz takes a 5 MHz sound Z80 (~445 cycles per byte):
      0 = the nominal 640kHz, so S1 picks 4KHz / 8KHz. This is the schematic taken at
          standard value (and what MAME currently does = too slow)
      1 = 1.28MHz, so S1 picks 8KHz / 16KHz (default). The 5205 datasheet documents
@@ -810,6 +827,11 @@ WRITE_HANDLER(snd2_portc_w)
 static WRITE_HANDLER(soundbd_w)
 {
 	LOG(("SOUND WRITE = %x\n",data));
+	// The sound CPUs poll this latch and only take a byte while its bit 7 is set. The game rewrites
+	// the latch every pass, so log a command once, when the latch changes to a value with bit 7 set
+	// (what the game writes is the sound command AltSound packs are keyed by). 00 releases the latch.
+	if ((data & 0x80) && data != SPINBlocals.SoundCmd)
+		snd_cmd_log(0, data);
 	SPINBlocals.SoundCmd = data;
 }
 
@@ -817,6 +839,13 @@ static WRITE_HANDLER(dmdbd_w)
 {
 	LOG(("DMD WRITE = %x\n",data));
 	SPINBlocals.DMDData = data;
+	/* Verne's World: the write clocks a 74HC74 (CI7) whose Q is BUSY and /Q is /INT0. Its CLR is
+	   the 74HC139 Y3 output, so while the 80C31 has Y3 selected (P1.0 = P1.5 = 1) the flip-flop is
+	   held reset: the byte is still latched, but BUSY and INT0 stay low */
+	if (SPINBlocals.nmiSeries == 2 && GETBIT(SPINBlocals.dmdP1,RAMCE) && GETBIT(SPINBlocals.dmdP1,READY)) {
+		activecpu_abort_timeslice();
+		return;
+	}
 	SPINBlocals.DMDReady = 0;
 	//Trigger an interrupt on INT0
 	cpu_set_irq_line(SPINB_CPU_DMD, I8051_INT0_LINE, ASSERT_LINE);
@@ -848,14 +877,15 @@ static INTERRUPT_GEN(spinb_vblank) {
 
 static SWITCH_UPDATE(spinb) {
 #ifdef MAME_DEBUG
+  /* keypad keys: the letters are taken by the simulators (vrnwrld.c) */
   if(!debugger_focus) {
-    if      (keyboard_pressed_memory_repeat(KEYCODE_O, 60))
+    if      (keyboard_pressed_memory_repeat(KEYCODE_SLASH_PAD, 60))
       adjust_timer(-10);
-    else if (keyboard_pressed_memory_repeat(KEYCODE_L, 60))
+    else if (keyboard_pressed_memory_repeat(KEYCODE_MINUS_PAD, 60))
       adjust_timer(-1);
-    else if (keyboard_pressed_memory_repeat(KEYCODE_COLON, 60))
+    else if (keyboard_pressed_memory_repeat(KEYCODE_PLUS_PAD, 60))
       adjust_timer(1);
-    else if (keyboard_pressed_memory_repeat(KEYCODE_P, 60))
+    else if (keyboard_pressed_memory_repeat(KEYCODE_ASTERISK, 60))
       adjust_timer(10);
   }
 #endif /* MAME_DEBUG */
@@ -890,7 +920,7 @@ static int spinb_sw2m(int no) {
 
 /*Col 1, Row 1 = 30... Col 2, Row 1 = 40, etc..*/
 static int spinb_m2sw(int col, int row) {
-	return col*10 + row + 20 - 1;
+	return col*10 + row + 20;
 }
 
 static void setirqline(int state) {
@@ -930,7 +960,9 @@ static MACHINE_INIT(spinb) {
   /* Setup DMD Serial Port Callback */
   i8051_set_serial_tx_callback(dmd_serial_callback);
 
-  core_dmd_pwm_init(core_gameData->lcdLayout, CORE_DMD_PWM_PREINTEGRATED_LINEAR_4, CORE_DMD_PWM_PREINTEGRATED_LINEAR_4, 0);
+  // Gun Shot has no display at all
+  if ((core_gameData->lcdLayout->type & CORE_SEGALL) == CORE_DMD)
+    core_dmd_pwm_init(core_gameData->lcdLayout, CORE_DMD_PWM_PREINTEGRATED_LINEAR_4, CORE_DMD_PWM_PREINTEGRATED_LINEAR_4, 0);
 
   /* Init the dmd & sound board */
   sndbrd_0_init(core_gameData->hw.soundBoard,   2, memory_region(SPINB_MEMREG_SND1),NULL,NULL);
@@ -964,9 +996,6 @@ static READ_HANDLER(i8031_port_read)
 	LOG(("%4x:port read @ %x data = %x\n",activecpu_get_pc(),offset,data));
 	return data;
 }
-
-enum P1BITS { RAMCE=0, DESP=1, RDATA=2, ROWCK=3, COLATCH=4, READY=5, STAT0=6, STAT1=7 };
-#define GETBIT(value,bitno) (((value) >> (bitno)) & 1)
 
 static void P1_update(int data)
 {
@@ -1029,10 +1058,14 @@ static void P1_update(int data)
       }
     } else {
       if (chg & 0x21) {
-        SPINBlocals.DMDReady = !GETBIT(data,RAMCE) || !GETBIT(data,READY);
         SPINBlocals.DMDRom1Enabled = GETBIT(data,RAMCE) && !GETBIT(data,READY);
         SPINBlocals.DMDRom2Enabled = !GETBIT(data,RAMCE) && GETBIT(data,READY);
-        if (SPINBlocals.DMDReady) cpu_set_irq_line(SPINB_CPU_DMD, I8051_INT0_LINE, CLEAR_LINE);
+        /* P1.0/P1.5 drive a 74HC139: Y0 = RAM, Y1 = ROM1, Y2 = ROM2, Y3 = command latch. Y3 also
+           clears the CI7 flip-flop, which drops BUSY and releases /INT0 (see dmdbd_w) */
+        if (GETBIT(data,RAMCE) && GETBIT(data,READY)) {
+          SPINBlocals.DMDReady = 1;
+          cpu_set_irq_line(SPINB_CPU_DMD, I8051_INT0_LINE, CLEAR_LINE);
+        }
       }
     }
 
@@ -1283,11 +1316,19 @@ MEMORY_END
 //     10000 - 13FFE (RAM - 16K minus 1 byte... which should suffice all needs)
 //     13FFF         (DATA CMD FROM CPU)
 //     14000 - FFFFF (ROM1 and ROM2)
+// The region only covers the DMD ROMs a game has (0x14000 bytes when there is no ROM1/ROM2),
+// and the boot RAM test reads up to 0x1ffff: read unpopulated space as open bus
+static READ_HANDLER(dmd_extrom_r)
+{
+	const UINT32 addr = 0x14000 + offset;
+	return addr < memory_region_length(SPINB_MEMREG_DMD) ? memory_region(SPINB_MEMREG_DMD)[addr] : 0xff;
+}
+
 static MEMORY_READ_START(spinbdmd_readmem)
 	{ 0x00000, 0x0ffff, MRA_ROM },
 	{ 0x10000, 0x13ffe, MRA_RAM },
 	{ 0x13fff, 0x13fff, dmd_readcmd },
-	{ 0x14000, 0xfffff, MRA_ROM },
+	{ 0x14000, 0xfffff, dmd_extrom_r },
 MEMORY_END
 
 static MEMORY_WRITE_START(spinbdmd_writemem)
@@ -1366,10 +1407,10 @@ MACHINE_DRIVER_END
 
 /* SOUND SECTION DRIVER */
 static MACHINE_DRIVER_START(spinbs6585) // Jolly Park
-  MDRV_CPU_ADD(Z80, 5000000)		// Schem shows 5/2 = 2.5Mhz, but sound distorted then
+  MDRV_CPU_ADD(Z80, 5000000)		// Schem shows 5/2 = 2.5Mhz, but too slow to feed the MSM6585 at 16KHz (sound distorted), see above
   MDRV_CPU_FLAGS(CPU_AUDIO_CPU)
   MDRV_CPU_MEMORY(spinbsnd1_readmem, spinbsnd1_writemem)
-  MDRV_CPU_ADD(Z80, 5000000)		// Schem shows 5/2 = 2.5Mhz, but sound distorted then
+  MDRV_CPU_ADD(Z80, 5000000)		// Schem shows 5/2 = 2.5Mhz, but too slow to feed the MSM6585 at 16KHz (sound distorted), see above
   MDRV_CPU_FLAGS(CPU_AUDIO_CPU)
   MDRV_CPU_MEMORY(spinbsnd2_readmem, spinbsnd2_writemem)
   MDRV_INTERLEAVE(50)
@@ -1386,6 +1427,7 @@ MACHINE_DRIVER_START(spinb)
   MDRV_CPU_VBLANK_INT(spinb_vblank, 1)
   MDRV_SWITCH_UPDATE(spinb)
   MDRV_SWITCH_CONV(spinb_sw2m,spinb_m2sw)
+  MDRV_DIPS(24) /* SL1-SL3; also places a simulator's game ports after the DIP ports */
 MACHINE_DRIVER_END
 
 //Main CPU without NMI, DMD, Sound hardware Driver (Bushido, Mach2)
@@ -1417,10 +1459,10 @@ MACHINE_DRIVER_START(spinbs1n2)
   MDRV_CPU_MEMORY(spinb_readmem2, spinb_writemem2)
   MDRV_CPU_PERIODIC_INT(spinb_z80nmi, SPINB_NMIFREQ)
   MDRV_IMPORT_FROM(spinbdmd)
-  MDRV_CPU_ADD(Z80, 5000000)		//!! Schem shows 5/2 = 2.5Mhz, but sound distorted then
+  MDRV_CPU_ADD(Z80, 5000000)		// Schem shows 5/2 = 2.5Mhz, but too slow to feed the MSM6585 at 16KHz (sound distorted), see above
   MDRV_CPU_FLAGS(CPU_AUDIO_CPU)
   MDRV_CPU_MEMORY(spinbsnd1_readmem, spinbsnd1_writemem)
-  MDRV_CPU_ADD(Z80, 5000000)		//!! Schem shows 5/2 = 2.5Mhz, but sound distorted then
+  MDRV_CPU_ADD(Z80, 5000000)		// Schem shows 5/2 = 2.5Mhz, but too slow to feed the MSM6585 at 16KHz (sound distorted), see above
   MDRV_CPU_FLAGS(CPU_AUDIO_CPU)
   MDRV_CPU_MEMORY(spinbsnd2_readmem, spinbsnd2_writemem)
   MDRV_INTERLEAVE(50)
@@ -1532,7 +1574,6 @@ static INTERRUPT_GEN(SPINBdmd_update) {
       *line++ = (intens1)    & 0x03;
       RAM += 1; RAM2 += 1;
     }
-    *line = 0;
   }
   core_dmd_submit_frame(layout, SPINBlocals.rawDMD, 1);
 }
@@ -1569,7 +1610,6 @@ static INTERRUPT_GEN(SPINBdmd_update) {
         d1>>=1; d2>>=1; d3>>=1;
       }
     }
-    *line = 0;
   }
   core_dmd_submit_frame(core_gameData->lcdLayout->importedLayout ? core_gameData->lcdLayout->importedLayout : core_gameData->lcdLayout, SPINBlocals.rawDMD, 1);
 }

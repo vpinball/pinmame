@@ -131,7 +131,9 @@ static float in_f[ACCUMULATOR_SAMPLES*25]; //!! 25=magic, should be able to hand
 static float out_f[ACCUMULATOR_SAMPLES];
 
 /* 16-bit mix buffers */
-static INT16 mix_buffer[ACCUMULATOR_SAMPLES*2]; /* *2 for stereo */
+static INT16 mix_buffer[ACCUMULATOR_SAMPLES*2];   /* *2 for stereo */
+static float mix_buffer_f[ACCUMULATOR_SAMPLES*2]; /* the same as float, unclipped (1.0 = full scale), undithered, if mixer_float_output */
+static int mixer_float_output;
 
 /* global sample tracking */
 static unsigned samples_this_frame;
@@ -876,6 +878,7 @@ int mixer_sh_start()
 	memset(left_accum, 0, sizeof(left_accum));
 	memset(right_accum, 0, sizeof(right_accum));
 
+	mixer_float_output = 0; /* osd_start_audio_stream may enable it */
 	r = osd_start_audio_stream(is_stereo);
 	if (r < 0)
 		return -1;
@@ -988,6 +991,8 @@ void mixer_sh_update()
 #endif
 			/* store and zero out behind us */
 			*mix++ = samplei;
+			if (mixer_float_output)
+				mix_buffer_f[i] = left_accum[accum_pos];
 			left_accum[accum_pos] = 0;
 
 			/* advance to the next sample */
@@ -1020,6 +1025,8 @@ void mixer_sh_update()
 #endif
 			/* store and zero out behind us */
 			*mix++ = samplei;
+			if (mixer_float_output)
+				mix_buffer_f[i*2] = left_accum[accum_pos];
 			left_accum[accum_pos] = 0;
 
 			dither = xorshift(&xorshift_state[2]) - xorshift(&xorshift_state[3]); // add TPDF dither
@@ -1040,6 +1047,8 @@ void mixer_sh_update()
 #endif
 			/* store and zero out behind us */
 			*mix++ = samplei;
+			if (mixer_float_output)
+				mix_buffer_f[i*2+1] = right_accum[accum_pos];
 			right_accum[accum_pos] = 0;
 
 			/* advance to the next sample */
@@ -1367,6 +1376,25 @@ int mixer_samples_this_frame()
 }
 
 
+
+/***************************************************************************
+	mixer_set_float_output / mixer_float_buffer
+***************************************************************************/
+
+/* Keep each frame also as float, unclipped and undithered (1.0 = full scale, interleaved if stereo), next to the
+   INT16 buffer passed to osd_update_audio_stream.  Call it from osd_start_audio_stream (e.g. libpinmame) */
+void mixer_set_float_output(int enable)
+{
+	mixer_float_output = enable;
+}
+
+/* that float frame, valid during the osd_update_audio_stream call */
+const float *mixer_float_buffer(void)
+{
+	return mix_buffer_f;
+}
+
+
 /***************************************************************************
 	mixer_need_samples_this_frame
 ***************************************************************************/
@@ -1519,6 +1547,29 @@ void mixer_set_reverb_filter(const int ch, const float delay, const float force)
 	channel->reverbDelay[0] = channel->reverbDelay[1] = delay;
 	channel->reverbForce[0] = channel->reverbForce[1] = force;
 	memset(channel->reverbBuffer, 0, sizeof(channel->reverbBuffer[0][0])*2*REVERB_LENGTH);
+}
+
+/* nonzero when a streamed channel's samples go through the exact rate paths (raw copy or libsamplerate) on at
+   least one side, zero when they all take the stepping path (silent so far, zero volume or legacy resampling),
+   which takes a slightly different number of samples per frame than libsamplerate */
+int mixer_channel_is_resampled(const int ch)
+{
+	const struct mixer_channel_data * const channel = &mixer_channel[ch];
+	int side;
+
+	if (!mixer_sound_enabled || channel->legacy_resample)
+		return 0;
+	if (channel->from_frequency == channel->to_frequency)
+		return 1;
+
+	for (side = 0; side < 2; side++)
+	{
+		if (side == 0 ? (is_stereo && channel->pan == MIXER_PAN_RIGHT) : (!is_stereo || channel->pan == MIXER_PAN_LEFT))
+			continue; /* side not used by this channel */
+		if (!channel->lr_silence[side] && (side == 0 ? channel->left_volume : channel->right_volume) * channel->mixing_level != 0)
+			return 1;
+	}
+	return 0;
 }
 
 void mixer_set_channel_legacy_resample(const int ch, const UINT8 enable)

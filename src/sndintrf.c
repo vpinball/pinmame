@@ -867,7 +867,7 @@ struct snd_interface sndintf[] =
 		HC55516_num,
 		0,
 		hc55516_sh_start,
-		0,
+		hc55516_sh_stop,
 		0,
 		0
 	},

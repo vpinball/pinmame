@@ -4167,6 +4167,18 @@
 					Name="sims"
 					>
 					<Filter
+						Name="atari"
+						>
+						<Filter
+							Name="prelim_atari"
+							>
+							<File
+								RelativePath=".\..\src\wpc\sims\atari\prelim\fourx4.c"
+								>
+							</File>
+						</Filter>
+					</Filter>
+					<Filter
 						Name="s11"
 						>
 						<Filter
@@ -4430,7 +4442,19 @@
 						Name="sleic"
 						>
 						<File
+							RelativePath=".\..\src\wpc\sims\sleic\bikerace.c"
+							>
+						</File>
+						<File
 							RelativePath=".\..\src\wpc\sims\sleic\iomoon.c"
+							>
+						</File>
+					</Filter>
+					<Filter
+						Name="spinb"
+						>
+						<File
+							RelativePath=".\..\src\wpc\sims\spinb\vrnwrld.c"
 							>
 						</File>
 					</Filter>

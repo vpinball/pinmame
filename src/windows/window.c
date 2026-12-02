@@ -43,9 +43,42 @@
 #include "mamedbg.h"
 #include "../window.h"
 
-#ifndef VPINMAME
- #define FAST_NN_BLIT // define for much faster nearest neighbor blitting, otherwise uses bilinear resample in dib_draw_window()
-#endif
+#if (defined(__GNUC__) && (__GNUC__ < 4) && !defined(COMPILE_MULTIMON_STUBS))
+#define MONITOR_DEFAULTTONULL       0x00000000
+#define MONITOR_DEFAULTTOPRIMARY    0x00000001
+#define MONITOR_DEFAULTTONEAREST    0x00000002
+#define MONITORINFOF_PRIMARY        0x00000001
+typedef struct _DISPLAY_DEVICEA {
+    DWORD  cb;
+    CHAR   DeviceName[32];
+    CHAR   DeviceString[128];
+    DWORD  StateFlags;
+    CHAR   DeviceID[128];
+    CHAR   DeviceKey[128];
+} DISPLAY_DEVICEA, *PDISPLAY_DEVICEA, *LPDISPLAY_DEVICEA;
+typedef struct _DISPLAY_DEVICEW {
+    DWORD  cb;
+    WCHAR  DeviceName[32];
+    WCHAR  DeviceString[128];
+    DWORD  StateFlags;
+    WCHAR  DeviceID[128];
+    WCHAR  DeviceKey[128];
+} DISPLAY_DEVICEW, *PDISPLAY_DEVICEW, *LPDISPLAY_DEVICEW;
+#define DISPLAY_DEVICE_ATTACHED_TO_DESKTOP 0x00000001
+#define DISPLAY_DEVICE_MULTI_DRIVER        0x00000002
+#define DISPLAY_DEVICE_PRIMARY_DEVICE      0x00000004
+#define DISPLAY_DEVICE_MIRRORING_DRIVER    0x00000008
+#define DISPLAY_DEVICE_VGA_COMPATIBLE      0x00000010
+typedef struct
+{
+    MONITORINFO;
+    TCHAR       szDevice[CCHDEVICENAME];
+} MONITORINFOEX, *LPMONITORINFOEX;
+#include "multidef.h"
+#define FAST_NN_BLIT
+#endif // __GNUC__ < 4
+
+//#define FAST_NN_BLIT // define for much faster nearest neighbor blitting, otherwise uses bilinear resample in dib_draw_window()
 
 #ifndef FAST_NN_BLIT
  //	Bilinear image resampling (SSE2)
@@ -505,6 +538,7 @@ static UINT8 video_dib_info_data[sizeof(BITMAPINFO) + 256 * sizeof(RGBQUAD)];
 static BITMAPINFO *video_dib_info = (BITMAPINFO *)video_dib_info_data;
 static UINT8 debug_dib_info_data[sizeof(BITMAPINFO) + 256 * sizeof(RGBQUAD)];
 static BITMAPINFO *debug_dib_info = (BITMAPINFO *)debug_dib_info_data;
+static int debug_scale = 1; // the debugger bitmap is shown at this multiple, see win_dpi_scale
 // Must be 16-byte aligned, as the blit wants: this used to be rounded up into
 // params.dstdata while GDI was still handed the array, and on x86/VS2022 the two then differed by 8 bytes, showing every row 4 pixels off (#535)
 #ifdef _MSC_VER
@@ -604,6 +638,167 @@ INLINE int wnd_extra_height(void)
 #endif
 	return (window.bottom - window.top) - 100;
 }
+
+
+
+//============================================================
+//	win_dpi_scale
+//============================================================
+
+#ifndef VPINMAME
+// The standalone builds are DPI aware (set_dpi_awareness() in winmain.c), so Windows no longer
+// enlarges their windows on a scaled desktop; they do it themselves.  The main window takes the exact
+// desktop scale, as Windows did (dib_draw_window resamples to any size), the debugger the nearest
+// whole multiple (win_dpi_scale), so its text stays crisp.
+// VPinMAME leaves the DPI awareness, and so the window size, to its host
+
+// the DPI of the window's monitor, or of the desktop
+static UINT win_dpi(HWND wnd)
+{
+	typedef UINT (WINAPI *pGDFW)(HWND);
+	const HMODULE u32 = GetModuleHandleA("user32.dll");
+	const pGDFW gdfw = u32 ? (pGDFW)GetProcAddress(u32, "GetDpiForWindow") : NULL;
+	UINT dpi = (wnd && gdfw) ? gdfw(wnd) : 0; // Win10 1607+: the DPI of the window's monitor
+	if (dpi == 0)
+	{
+		HDC dc = GetDC(NULL);
+		if (dc)
+		{
+			dpi = GetDeviceCaps(dc, LOGPIXELSY);
+			ReleaseDC(NULL, dc);
+		}
+	}
+	return dpi ? dpi : 96;
+}
+
+static int win_dpi_scale(HWND wnd)
+{
+	const UINT dpi = win_dpi(wnd);
+	return (dpi > 96) ? (int)((dpi + 48) / 96) : 1;
+}
+
+#ifndef WM_DPICHANGED
+#define WM_DPICHANGED 0x02E0
+#endif
+
+// work area of the monitor (or the primary one)
+static void get_monitor_work_area(HMONITOR mon, RECT *work)
+{
+	MONITORINFO info;
+	info.cbSize = sizeof(info);
+	if (mon && GetMonitorInfo(mon, &info))
+		*work = info.rcWork;
+	else
+		SystemParametersInfo(SPI_GETWORKAREA, 0, work, 0);
+}
+
+// Whether a window is limited to the blitter's whole multiples (beyond, the image stays smaller,
+// centered): only DirectDraw without hardware stretch, everything else scales to any size
+static int blitter_limited(void)
+{
+#ifndef DISABLE_DX7
+	return win_use_ddraw && !win_use_d3d && !win_dd_hw_stretch;
+#else
+	return 0;
+#endif
+}
+
+// For a window limited to the blitter's multiples: the largest multiple up to scale of the width x height
+// image that is drawn in full and whose window fits the work area
+static int win_fit_scale(int scale, int width, int height, const RECT *work)
+{
+	scale = min(scale, min(MAX_X_MULTIPLY, MAX_Y_MULTIPLY));
+	scale = min(scale, min(effect_table[win_blit_effect].max_xscale, effect_table[win_blit_effect].max_yscale));
+	while (scale > 1 && (width * scale + wnd_extra_width() > work->right - work->left ||
+	                     height * scale + wnd_extra_height() > work->bottom - work->top))
+		scale--;
+	return max(scale, 1);
+}
+
+// The client size of the width x height image at dpi: exact, or the nearest whole multiple if the window
+// is limited to those.  Shrunk to fit the work area (keeping the aspect ratio), but never below 100%
+static void win_fit_client(UINT dpi, int width, int height, const RECT *work, int *cw, int *ch)
+{
+	int ww, wh;
+
+	if (blitter_limited())
+	{
+		const int scale = win_fit_scale((dpi > 96) ? (int)((dpi + 48) / 96) : 1, width, height, work);
+		*cw = width * scale;
+		*ch = height * scale;
+		return;
+	}
+
+	ww = (work->right - work->left) - wnd_extra_width();
+	wh = (work->bottom - work->top) - wnd_extra_height();
+	*cw = MulDiv(width, max(dpi, 96), 96);
+	*ch = MulDiv(height, max(dpi, 96), 96);
+	if (*cw > ww || *ch > wh)
+	{
+		if ((double)ww * *ch > (double)wh * *cw) // the height limits it
+		{
+			*cw = MulDiv(*cw, wh, *ch);
+			*ch = wh;
+		}
+		else
+		{
+			*ch = MulDiv(*ch, ww, *cw);
+			*cw = ww;
+		}
+	}
+	if (*cw < width || *ch < height)
+	{
+		*cw = width;
+		*ch = height;
+	}
+}
+
+// Largest multiple up to scale of the width x height debugger bitmap that the window takes in the work area
+static int debug_fit_scale(int scale, int width, int height, const RECT *work)
+{
+	for (; scale > 1; scale--)
+	{
+		RECT bounds = { 0, 0, width * scale, height * scale };
+		AdjustWindowRectEx(&bounds, WINDOW_STYLE, FALSE, WINDOW_STYLE_EX);
+		if ((bounds.right - bounds.left) <= (work->right - work->left) &&
+		    (bounds.bottom - bounds.top) <= (work->bottom - work->top))
+			break;
+	}
+	return max(scale, 1);
+}
+
+// WM_DPICHANGED, the window moved to a monitor with another scale: Windows suggests a rect that keeps
+// its size relative to the scale.  Take it, then size the client to the nearest multiple of the
+// width x height bitmap, as far as fit allows, and return that multiple
+static int win_dpi_changed(HWND wnd, const RECT *suggested, int width, int height, int (*fit)(int, int, int, const RECT *))
+{
+	RECT window, client, work;
+	int scale = 1;
+
+	// the current multiple, times the change of scale
+	GetClientRect(wnd, &client);
+	if (height > 0)
+		scale = max((client.bottom - client.top) / height, 1);
+	GetWindowRect(wnd, &window);
+	if (window.bottom > window.top)
+		scale = (scale * (suggested->bottom - suggested->top) + (window.bottom - window.top) / 2) / (window.bottom - window.top);
+
+	SetWindowPos(wnd, NULL, suggested->left, suggested->top, suggested->right - suggested->left, suggested->bottom - suggested->top,
+	             SWP_NOZORDER | SWP_NOACTIVATE);
+
+	get_monitor_work_area(MonitorFromWindow(wnd, MONITOR_DEFAULTTONEAREST), &work);
+	scale = fit(max(scale, 1), width, height, &work);
+
+	// the frame as it is now, on the new monitor, around the client we want
+	GetClientRect(wnd, &client);
+	GetWindowRect(wnd, &window);
+	SetWindowPos(wnd, NULL, 0, 0,
+	             (window.right - window.left) - (client.right - client.left) + width * scale,
+	             (window.bottom - window.top) - (client.bottom - client.top) + height * scale,
+	             SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE);
+	return scale;
+}
+#endif
 
 
 
@@ -920,9 +1115,18 @@ int win_create_window(int width, int height, int depth, int attributes, double a
 
 	// No extra 2 for MAME's 1 pixel surround: VPinMAME stretches the client, so anything
 	// larger than the image there is a rescale (blur).  wnd_extra_*() is the frame itself
-	set_aligned_window_pos(win_video_window, NULL, 20, 20,
-			width + wnd_extra_width(), height + wnd_extra_height(),
-			SWP_NOZORDER);
+	{
+		int cw = width, ch = height;
+#ifndef VPINMAME
+		// on a scaled desktop, the matching size (see win_dpi)
+		RECT work;
+		get_monitor_work_area(MonitorFromWindow(win_video_window, MONITOR_DEFAULTTOPRIMARY), &work);
+		win_fit_client(win_dpi(win_video_window), width, height, &work, &cw, &ch);
+#endif
+		set_aligned_window_pos(win_video_window, NULL, 20, 20,
+				cw + wnd_extra_width(), ch + wnd_extra_height(),
+				SWP_NOZORDER);
+	}
 
 	// make sure we paint the window once here
 	win_update_video_window(NULL, NULL);
@@ -1237,6 +1441,23 @@ static LRESULT CALLBACK video_window_proc(HWND wnd, UINT message, WPARAM wparam,
 			break;
 		}
 
+#ifndef VPINMAME
+		// moved to a monitor with another scale (see win_dpi): take the rect Windows suggests, which
+		// keeps the size relative to the scale, snapped to a whole multiple if limited to those
+		case WM_DPICHANGED:
+			if (win_window_mode && win_visible_width > 0 && win_visible_height > 0)
+			{
+				const RECT *suggested = (const RECT *)lparam;
+				if (blitter_limited())
+					win_dpi_changed(wnd, suggested, win_visible_width, win_visible_height, win_fit_scale);
+				else
+					SetWindowPos(wnd, NULL, suggested->left, suggested->top, suggested->right - suggested->left,
+					             suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+				InvalidateRect(wnd, NULL, FALSE);
+			}
+			break;
+#endif
+
 		// sizing: constrain to the aspect ratio unless control key is held down
 		case WM_SIZING:
 		{
@@ -1503,14 +1724,27 @@ void win_adjust_window_for_visible(int min_x, int max_x, int min_y, int max_y)
  	if (visible_area_set && win_window_mode && win_use_directx != USE_D3D && (win_use_directx != USE_DDRAW || !win_dd_hw_stretch))
  	{
  		RECT r;
- 		int xmult, ymult;
+ 		int xmult, ymult, dx, dy;
 
  		GetClientRect(win_video_window, &r);
- 		compute_multipliers_internal(&r, old_visible_width, old_visible_height, &xmult, &ymult);
+#ifndef VPINMAME
+ 		if (!blitter_limited())
+ 		{
+ 			// drawn at any size: keep the client's scale
+ 			dx = MulDiv(win_visible_width - old_visible_width, r.right - r.left, old_visible_width);
+ 			dy = MulDiv(win_visible_height - old_visible_height, r.bottom - r.top, old_visible_height);
+ 		}
+ 		else
+#endif
+ 		{
+ 			compute_multipliers_internal(&r, old_visible_width, old_visible_height, &xmult, &ymult);
+ 			dx = (win_visible_width - old_visible_width) * xmult;
+ 			dy = (win_visible_height - old_visible_height) * ymult;
+ 		}
 
  		GetWindowRect(win_video_window, &r);
- 		r.right += (win_visible_width - old_visible_width) * xmult;
- 		r.bottom += (win_visible_height - old_visible_height) * ymult;
+ 		r.right += dx;
+ 		r.bottom += dy;
  		set_aligned_window_pos(win_video_window, NULL, r.left, r.top,
  				r.right - r.left,
  				r.bottom - r.top,
@@ -1656,8 +1890,13 @@ void win_toggle_maximize(void)
 
 	if (center_window == 1)
 	{
-		// if we're not stretching, compute the multipliers
+		// if the image cannot be stretched, snap to the blitter's multiples (in PinMAME(32) only DirectDraw
+		// without hardware stretch, see blitter_limited)
+#ifndef VPINMAME
+		if (blitter_limited())
+#else
 		if (win_use_directx != USE_D3D && (win_use_directx != USE_DDRAW || !win_dd_hw_stretch))
+#endif
 		{
 			int xmult, ymult;
 			const int extrawidth  = wnd_extra_width();
@@ -1944,15 +2183,41 @@ static void dib_draw_window(HDC dc, struct mame_bitmap *bitmap, const struct rec
 {
 	int depth = (bitmap->depth == 15) ? 16 : bitmap->depth;
 	struct win_blit_params params;
-	int xmult, ymult;
-	RECT client;
-#ifndef VPINMAME
-	int cx, cy;
-#endif
+	int xmult, ymult, dw, dh;
+	RECT client, dest;
 
-	// compute the multipliers
+	// the area to draw to: the client, or with keepaspect (PinMAME(32), e.g. full screen) its largest
+	// part with the image's aspect ratio, centered (the edges are erased below)
 	GetClientRect(win_video_window, &client);
-	win_compute_multipliers(&client, &xmult, &ymult);
+	dest = client;
+#ifndef VPINMAME
+	if (win_keep_aspect && aspect_ratio > 0.0)
+	{
+		const int cw = client.right - client.left, ch = client.bottom - client.top;
+		int w = cw, h = ch;
+		if ((double)cw > (double)ch * aspect_ratio)
+			w = (int)((double)ch * aspect_ratio + 0.5);
+		else
+			h = (int)((double)cw / aspect_ratio + 0.5);
+		if (cw - w <= 1) // a window sized to the aspect ratio, but for rounding
+			w = cw;
+		if (ch - h <= 1)
+			h = ch;
+		dest.left = client.left + (cw - w) / 2;
+		dest.top = client.top + (ch - h) / 2;
+		dest.right = dest.left + w;
+		dest.bottom = dest.top + h;
+	}
+#endif
+	dw = dest.right - dest.left;
+	dh = dest.bottom - dest.top;
+
+	// compute the multipliers: the blitter's whole multiple up to the area, the resample below does the rest
+	win_compute_multipliers(&dest, &xmult, &ymult);
+#ifndef VPINMAME
+	if (pixel_aspect_ratio == VIDEO_PIXEL_ASPECT_RATIO_1_1) // the same both ways, so the resample scales x and y alike
+		xmult = ymult = min(xmult, ymult);
+#endif
 
 	// blit to our temporary bitmap
 	params.dstdata		= converted_bitmap; //(void *)(((size_t)converted_bitmap + 15) & ~15); // always 16b aligned
@@ -2002,95 +2267,68 @@ static void dib_draw_window(HDC dc, struct mame_bitmap *bitmap, const struct rec
 	video_dib_info->bmiHeader.biWidth = params.dstpitch / (depth / 8);
 	video_dib_info->bmiHeader.biHeight = -win_visible_height * ymult;
 #else
-	video_dib_info->bmiHeader.biWidth = ((client.right - client.left) + 3) & ~3;
-	video_dib_info->bmiHeader.biHeight = -(client.bottom - client.top);
+	video_dib_info->bmiHeader.biWidth = (dw + 3) & ~3;
+	video_dib_info->bmiHeader.biHeight = -dh;
 #endif
 	video_dib_info->bmiHeader.biBitCount = depth;
 
-	// compute the center position
-#ifndef VPINMAME // The old code prevents the DMD window from scaling-to-fit, so remove that in the VPM case.
-	cx = client.left + ((client.right - client.left) - win_visible_width * xmult) / 2;
-	cy = client.top + ((client.bottom - client.top) - win_visible_height * ymult) / 2;
-#endif
-
-	// Blit to the screen.  SetDIBitsToDevice never scales, so it also serves a client the
-	// image merely fits in - fullscreen, where it is centered and erase_outer_rect() blacks
-	// out the surround.  VPinMAME stretches to fill instead, so there it must match exactly
-#ifndef VPINMAME
-	{ const int dstx = cx, dsty = cy;
-	  const int fits = ((client.right - client.left) >= win_visible_width  * xmult) &&
-	                   ((client.bottom - client.top) >= win_visible_height * ymult);
-#else
-	{ const int dstx = 0, dsty = 0;
-	  const int fits = ((client.right - client.left) == win_visible_width  * xmult) &&
-	                   ((client.bottom - client.top) == win_visible_height * ymult);
-#endif
-	// (the stride test only bites in the VPinMAME build - FAST_NN_BLIT assigned biWidth from params.dstpitch above, so there it is always true)
-	if ((video_dib_info->bmiHeader.biWidth == params.dstpitch / (depth / 8)) && fits)
-		SetDIBitsToDevice(dc, dstx, dsty, win_visible_width * xmult, win_visible_height * ymult,
-		                  0, 0, 0, win_visible_height * ymult,
+	// blit to the screen: as is if the area is the blitter's multiple (e.g. 100%), else stretched to it
+	if (dw == win_visible_width * xmult && dh == win_visible_height * ymult &&
+	    video_dib_info->bmiHeader.biWidth == params.dstpitch / (depth / 8))
+		SetDIBitsToDevice(dc, dest.left, dest.top, dw, dh,
+		                  0, 0, 0, dh,
 		                  params.dstdata, video_dib_info, DIB_RGB_COLORS);
 	else
 #ifdef FAST_NN_BLIT
 	{
 	//!! SetStretchBltMode(dc, HALFTONE); // Does not really work. Internet says this could be due to some heuristic which does not do filtering on small images, but maybe also because its (unsupported) 15/16bit input?
-#ifndef VPINMAME
-	StretchDIBits(dc, cx, cy, win_visible_width * xmult, win_visible_height * ymult,
-#else
-	StretchDIBits(dc, 0, 0, (client.right - client.left), (client.bottom - client.top),
-#endif
+	StretchDIBits(dc, dest.left, dest.top, dw, dh,
 	              0, 0, win_visible_width * xmult, win_visible_height * ymult,
 	              params.dstdata, video_dib_info, DIB_RGB_COLORS, SRCCOPY);
 	}
 #else
 	{
-		if ((LONG)upscale_bitmap_size < video_dib_info->bmiHeader.biWidth * (client.bottom - client.top))
+		if ((LONG)upscale_bitmap_size < video_dib_info->bmiHeader.biWidth * dh)
 		{
-			upscale_bitmap_size = video_dib_info->bmiHeader.biWidth * (client.bottom - client.top);
 			if (upscale_bitmap)
 				free(upscale_bitmap);
-			upscale_bitmap = (UINT16*)malloc(upscale_bitmap_size*((bitmap->depth+1)/8)); // +1 for 15bit
+			upscale_bitmap = (UINT16*)malloc((size_t)video_dib_info->bmiHeader.biWidth * dh * ((bitmap->depth+1)/8)); // +1 for 15bit
+			upscale_bitmap_size = upscale_bitmap ? video_dib_info->bmiHeader.biWidth * dh : 0;
 		}
 
-		switch(bitmap->depth)
+		if (upscale_bitmap)
 		{
-		case 16: //!! 16 also seems to mean 15??!
-		case 15:
-			bm_resample(X1R5G5B5, upscale_bitmap, (client.right - client.left), video_dib_info->bmiHeader.biWidth, (client.bottom - client.top),
-			            params.dstdata, win_visible_width * xmult, params.dstpitch / (depth / 8), win_visible_height * ymult);
-			break;
-		case 24:
-			bm_resample(R8G8B8, upscale_bitmap, (client.right - client.left), video_dib_info->bmiHeader.biWidth, (client.bottom - client.top),
-			            params.dstdata, win_visible_width * xmult, params.dstpitch / (depth / 8), win_visible_height * ymult);
-			break;
-		case 32:
-			bm_resample(X8R8G8B8, upscale_bitmap, (client.right - client.left), video_dib_info->bmiHeader.biWidth, (client.bottom - client.top),
-			            params.dstdata, win_visible_width * xmult, params.dstpitch / (depth / 8), win_visible_height * ymult);
-			break;
-		default:
-			logerror("Cannot Resample, unknown bit depth");
-			break;
-		}
+			switch(bitmap->depth)
+			{
+			case 16: //!! 16 also seems to mean 15??!
+			case 15:
+				bm_resample(X1R5G5B5, upscale_bitmap, dw, video_dib_info->bmiHeader.biWidth, dh,
+				            params.dstdata, win_visible_width * xmult, params.dstpitch / (depth / 8), win_visible_height * ymult);
+				break;
+			case 24:
+				bm_resample(R8G8B8, upscale_bitmap, dw, video_dib_info->bmiHeader.biWidth, dh,
+				            params.dstdata, win_visible_width * xmult, params.dstpitch / (depth / 8), win_visible_height * ymult);
+				break;
+			case 32:
+				bm_resample(X8R8G8B8, upscale_bitmap, dw, video_dib_info->bmiHeader.biWidth, dh,
+				            params.dstdata, win_visible_width * xmult, params.dstpitch / (depth / 8), win_visible_height * ymult);
+				break;
+			default:
+				logerror("Cannot Resample, unknown bit depth");
+				break;
+			}
 
-		SetDIBitsToDevice(dc, 0, 0, (client.right - client.left), (client.bottom - client.top),
-		                  0, 0, 0, (client.bottom - client.top),
-		                  upscale_bitmap, video_dib_info, DIB_RGB_COLORS);
+			SetDIBitsToDevice(dc, dest.left, dest.top, dw, dh,
+			                  0, 0, 0, dh,
+			                  upscale_bitmap, video_dib_info, DIB_RGB_COLORS);
+		}
 	}
 #endif
-	}
 
 #ifndef VPINMAME
 	// erase the edges if updating
 	if (update)
-	{
-		RECT inner;
-
-		inner.left = cx;
-		inner.top = cy;
-		inner.right = cx + win_visible_width * xmult;
-		inner.bottom = cy + win_visible_height * ymult;
-		erase_outer_rect(&client, &inner, dc);
-	}
+		erase_outer_rect(&client, &dest, dc);
 #endif
 }
 
@@ -2197,14 +2435,19 @@ static int create_debug_window(void)
 
 	snprintf(title, sizeof(title), "Debug: %s [%s]", Machine->gamedrv->description, Machine->gamedrv->name);
 
-	// get the adjusted bounds
-	bounds.top = bounds.left = 0;
-	bounds.right = options.debug_width;
-	bounds.bottom = options.debug_height;
-	AdjustWindowRectEx(&bounds, WINDOW_STYLE, FALSE, WINDOW_STYLE_EX);
-
 	// get the work bounds
 	SystemParametersInfo(SPI_GETWORKAREA, 0, &work_bounds, 0);
+
+	// on a scaled desktop, the matching multiple (see win_dpi_scale)
+#ifndef VPINMAME
+	debug_scale = debug_fit_scale(win_dpi_scale(win_video_window), options.debug_width, options.debug_height, &work_bounds);
+#endif
+
+	// get the adjusted bounds
+	bounds.top = bounds.left = 0;
+	bounds.right = options.debug_width * debug_scale;
+	bounds.bottom = options.debug_height * debug_scale;
+	AdjustWindowRectEx(&bounds, WINDOW_STYLE, FALSE, WINDOW_STYLE_EX);
 
 	// create the window
 	win_debug_window = CreateWindowEx(DEBUG_WINDOW_STYLE_EX, TEXT("MAMEDebug"), title, DEBUG_WINDOW_STYLE,
@@ -2298,7 +2541,7 @@ static void draw_debug_contents(HDC dc, struct mame_bitmap *bitmap, const rgb_t 
 	debug_dib_info->bmiHeader.biBitCount = bitmap->depth;
 
 	// blit to the screen
-	StretchDIBits(dc, 0, 0, bitmap->width, bitmap->height,
+	StretchDIBits(dc, 0, 0, bitmap->width * debug_scale, bitmap->height * debug_scale,
 			0, 0, bitmap->width, bitmap->height,
 			bitmap->base, debug_dib_info, DIB_RGB_COLORS, SRCCOPY);
 }
@@ -2339,6 +2582,14 @@ static LRESULT CALLBACK debug_window_proc(HWND wnd, UINT message, WPARAM wparam,
 			InvalidateRect(win_debug_window, NULL, FALSE);
 			break;
 		}
+
+#ifndef VPINMAME
+		// moved to a monitor with another scale, see win_dpi_scale
+		case WM_DPICHANGED:
+			debug_scale = win_dpi_changed(wnd, (const RECT *)lparam, options.debug_width, options.debug_height, debug_fit_scale);
+			InvalidateRect(wnd, NULL, FALSE);
+			break;
+#endif
 
 		// destroy: close down the app
 		case WM_DESTROY:

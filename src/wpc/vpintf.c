@@ -9,6 +9,7 @@ static struct {
   UINT8  lastLampMatrix[CORE_MAXLAMPCOL];
   int    lastGI[CORE_MAXGI];
   UINT64 lastSol;
+  UINT32 lastSolHigh; // solenoids 65 and up, see core_getAllSolHigh
   UINT32 solMask[2];
   UINT8  dips[VP_MAXDIPBANKS];
   UINT16 lastSeg[CORE_SEGCOUNT];
@@ -60,8 +61,8 @@ int vp_getGI(int giNo)
 {
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nGI && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_GI))
-    return (int)saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_GI0 + giNo].value);
-  return coreGlobals.gi[giNo];
+    return (giNo >= 0 && giNo < CORE_MODOUT_GI_MAX) ? (int)saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_GI0 + giNo].value) : 0;
+  return (giNo >= 0 && giNo < CORE_MAXGI) ? coreGlobals.gi[giNo] : 0;
 }
 
 /*-------------------------------------------
@@ -126,6 +127,30 @@ int vp_getChangedLamps(vp_tChgLamps chgStat) {
 }
 
 /*-------------------------------------------
+/  highest lamp number vp_getChangedLamps can report for the running game
+/  (0 without a lamp conversion)
+/-------------------------------------*/
+int vp_getMaxLampNo(void) {
+  int maxLampNo = 0, ii, n;
+  if (!coreData || !coreData->m2lamp)
+    return 0;
+  if (coreGlobals.nLamps && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_LAMPS))
+    n = coreGlobals.nLamps;
+  else {
+    const int hasSAMModulatedLeds = (core_gameData->gen & GEN_SAM) && (core_gameData->hw.lampCol > 2);
+    n = 8 * (CORE_STDLAMPCOLS + (hasSAMModulatedLeds ? 2 : core_gameData->hw.lampCol));
+    if (hasSAMModulatedLeds)
+      maxLampNo = coreGlobals.nLamps; // the modulated LEDs, reported as 81 and up
+  }
+  for (ii = 0; ii < n; ii++) {
+    const int lampNo = coreData->m2lamp((ii / 8) + 1, ii & 7);
+    if (lampNo > maxLampNo)
+      maxLampNo = lampNo;
+  }
+  return maxLampNo;
+}
+
+/*-------------------------------------------
 /  get all solenoids changed since last call
 /  returns number of changed solenoids
 /-------------------------------------*/
@@ -153,8 +178,15 @@ int vp_getChangedSolenoids(vp_tChgSols chgStat)
 	 UINT64 allSol = core_getAllSol();
 	 UINT64 chgSol = (allSol ^ locals.lastSol) & vp_getSolMask64();
 	 locals.lastSol = allSol;
+	 const UINT32 allSolHigh = core_getAllSolHigh(); // not masked: SolMask only covers 1..64
+	 const UINT32 chgSolHigh = allSolHigh ^ locals.lastSolHigh;
+	 locals.lastSolHigh = allSolHigh;
 	 for (ii = 0; ii < CORE_FIRSTCUSTSOL + core_gameData->hw.custSol - 1; ii++)
 	 {
+		if (ii == 64) { // solenoid 65: past the 64 bits
+		  allSol = allSolHigh;
+		  chgSol = chgSolHigh;
+		}
 		if (chgSol & 0x01) {
 		  chgStat[idx].solNo = ii+1; // Solenoid number
 		  chgStat[idx].currStat = (allSol & 0x01);
@@ -288,7 +320,7 @@ void vp_setModOutputType(int output, int no, int type) {
 		pos = CORE_MODOUT_LAMP0 + no - 1;
 	else if (output == VP_OUT_ALPHASEG && 1 <= no && no <= coreGlobals.nAlphaSegs)
 		pos = CORE_MODOUT_SEG0 + no - 1;
-	if (pos != -1)
+	if (pos != -1 && !core_is_pwm_output_driver_value(pos)) // the driver writes the value itself: no integrator for it (see core_set_pwm_output_driver_value)
 		core_set_pwm_output_type(pos, 1, type);
 }
 
