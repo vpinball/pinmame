@@ -505,7 +505,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | The Getaway: High Speed II                     | 1992 | Williams               | DMD          | `gw_d1`, `gw_d2`, `gw_d3` + 11 more                  | full        |       |
 | Adventures of Rocky and Bullwinkle and Friends | 1993 | Data East              | DMD          | `rab_103`, `rab_103it`, `rab_110be` + 2 more         |             |       |
 | Bram Stoker's Dracula                          | 1993 | Williams               | DMD          | `drac_d1`, `drac_l1`, `drac_p11` + 2 more            | full        |       |
-| Bushido                                        | 1993 | Inder                  | DMD          | `bushido`, `bushidoa`, `bushidob`                    |             |       |
+| Bushido                                        | 1993 | Inder                  | DMD          | `bushido`, `bushidoa`, `bushidob` + 3 more           |             |       |
 | Gladiators                                     | 1993 | Gottlieb               | DMD          | `gladiatr`                                           |             |       |
 | Indiana Jones: The Pinball Adventure           | 1993 | Williams               | DMD          | `ij_d3`, `ij_d4`, `ij_d5` + 12 more                  | full        |       |
 | Judge Dredd                                    | 1993 | Bally                  | DMD          | `jd_d1`, `jd_d4`, `jd_d5` + 9 more                   | full        |       |
@@ -525,7 +525,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Demolition Man                                 | 1994 | Williams               | DMD          | `dm_da1`, `dm_dx3`, `dm_dx4` + 17 more               | full        |       |
 | Freddy: A Nightmare On Elm Street              | 1994 | Gottlieb               | DMD          | `freddy`, `freddy4`                                  |             |       |
 | Guns N' Roses                                  | 1994 | Data East              | DMD          | `gnr_300`, `gnr_300d`, `gnr_300f`                    |             |       |
-| Mach 2                                         | 1994 | Spinball               | DMD          | `mach2`, `mach2a`                                    |             |       |
+| Mach 2                                         | 1994 | Spinball               | DMD          | `mach2`, `mach2a`, `mach2am` + 1 more                |             |       |
 | Maverick                                       | 1994 | Data East              | DMD          | `mav_100`, `mav_200`, `mav_400` + 3 more             |             |       |
 | Popeye Saves the Earth                         | 1994 | Bally                  | DMD          | `pop_pa3`, `pop_pa4`, `pop_dx5` + 3 more             | preliminary |       |
 | Red & Ted's Road Show                          | 1994 | Williams               | DMD          | `rs_da4`, `rs_da5`, `rs_dx2` + 12 more               | full        |       |
@@ -546,7 +546,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Indianapolis 500                               | 1995 | Bally                  | DMD          | `i500_10r`, `i500_11b`, `i500_11r`                   | preliminary |       |
 | Jack•Bot                                       | 1995 | Williams               | DMD          | `jb_04a`, `jb_101b`, `jb_101r` + 2 more              | preliminary |       |
 | Johnny Mnemonic                                | 1995 | Williams               | DMD          | `jm_05r`, `jm_12b`, `jm_12r`                         | preliminary |       |
-| Jolly Park                                     | 1995 | Spinball               | DMD          | `jolypark`                                           |             |       |
+| Jolly Park                                     | 1995 | Spinball               | DMD          | `jolypark`, `jolyparkm`                              |             |       |
 | Mario Andretti                                 | 1995 | Gottlieb               | DMD          | `andrett4`, `andretti`                               |             |       |
 | Mary Shelley's Frankenstein                    | 1995 | Sega                   | DMD          | `frankst`, `frankstg`, `franksti`                    |             |       |
 | No Fear: Dangerous Sports                      | 1995 | Williams               | DMD          | `nf_08x`, `nf_101`, `nf_10f` + 6 more                | preliminary |       |
@@ -571,7 +571,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Space Jam                                      | 1996 | Sega                   | DMD          | `spacejam`, `spacejm2`, `spacejmf` + 2 more          |             |       |
 | Tales of the Arabian Nights                    | 1996 | Williams               | DMD          | `totan_04`, `totan_12`, `totan_13` + 2 more          | preliminary |       |
 | Twister                                        | 1996 | Sega                   | DMD          | `twst_300`, `twst_404`, `twst_405`                   |             |       |
-| Verne's World                                  | 1996 | Spinball               | DMD          | `vrnwrld`, `vrnwrldm`                                | yes         |       |
+| Verne's World                                  | 1996 | Spinball               | DMD          | `vrnwrld`, `vrnwrldm`, `vrnwrldm2`                   | yes         |       |
 | Cirqus Voltaire                                | 1997 | Bally                  | DMD          | `cv_10`, `cv_11`, `cv_13` + 4 more                   | preliminary |       |
 | Medieval Madness                               | 1997 | Williams               | DMD          | `mm_05`, `mm_10`, `mm_109` + 4 more                  | full        |       |
 | NBA Fastbreak                                  | 1997 | Bally                  | DMD          | `nbaf_11`, `nbaf_115`, `nbaf_11a` + 5 more           | full        |       |
