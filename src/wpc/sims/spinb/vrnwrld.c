@@ -573,3 +573,42 @@ SPINB_SNDROM13(			"vws2ic9.rom", CRC(ab8cb4c5) SHA1(92a702c11e2cef703992244529ba
 						"vws7ic27.rom",CRC(7335b29c) SHA1(4de6de09f069feecbad2e5ef50032e8d381ff9b1))
 SPINB_ROMEND
 CORE_CLONEDEFNV(vrnwrldm,vrnwrld,"Verne's World (MOD serve fix, 60s timeout, last game scores, PRESS START)",2026,"Spinball (Spain)",mSPINBSNMI2,0)
+
+/*-------------------------------------------------------------------
+/ Verne's World, second MOD: on top of the vrnwrldm MOD with all its changes, plus:
+/ - The ball search no longer kills the flippers until the ball drains after
+/   its third timeout, nor drops them just before a timeout; it just keeps
+/   retrying.
+/ - The first 5 ball-search rounds no longer pulse coils 6 (octopus release),
+/   7, 13 (volcano elevator) and 20, no longer start the balloon motor (coil
+/   23), and keep the lock counts, so locked balls stay locked.  From the 6th
+/   round on, the ball search is vrnwrldm's.
+/ - A multiball start no longer shortens an active new travel (ball saver)
+/   timer.  It overwrote it with the multiball repeat time, only 5 ticks when
+/   that DIP is Disabled.
+/ - The ball-saver timers (new ticket / new travel, and the multiball saver)
+/   no longer count down while the ball sits in the shooter lane; they start
+/   counting once the ball leaves it.
+/ - Tilt warnings: the first 2 hits of the tilt switch play the tilt sound
+/   once instead of tilting, the 3rd tilts as before.  The count resets every
+/   ball, and the tilt-switch hits right after a warning are discarded, so one
+/   nudge counts once.
+/ The new code follows vrnwrldm's in its code cave (vwmcpu1.rom $1E40-$1FA1)
+/-------------------------------------------------------------------*/
+static void init_vrnwrldm2(void) {
+  core_gameData = &vrnwrldGameData;
+}
+VRNWRLD_SIM_PORTS(vrnwrldm2)
+SPINB_ROMSTART2(vrnwrldm2,"vwmcpu0.rom",CRC(ca6b0488) SHA1(e7b812acc2f789e0c2a824ae9d0b2d57fec7c1b5),
+						"vwmcpu1.rom", CRC(9676cff2) SHA1(5e332695377ca155f991585c25ead575b91428bd))
+SPINB_DMDROM3(			"vwdmd0.rom",  CRC(40600060) SHA1(7ad619bcb5e5e50325360f4e946b5bfa072caead),
+						"vwdmd1.rom",  CRC(de4a1060) SHA1(6b848dfd8aafdbcf7e1593f98bd1c3d69306aa11),
+						"vwdmd2.rom",  CRC(29fc8da7) SHA1(2704f14a3338a63abda3bcbc56e9f984a679eb38))
+SPINB_SNDROM13(			"vws2ic9.rom", CRC(ab8cb4c5) SHA1(92a702c11e2cef703992244529ba86079d5ab9b0),
+						"vws3ic15.rom",CRC(d62c9443) SHA1(7c6b8662d88ba6592da8b83af11087647105e8dd),
+						"vws4ic30.rom",CRC(ecd18a19) SHA1(558e687e0429d31fafe8db05954d9a8ad90d6aeb),
+						"vws5ic25.rom",CRC(56d349f0) SHA1(e71d2d03c3e978c552e272de8850cc265255fbd1),
+						"vws6ic26.rom",CRC(bee399c1) SHA1(b2c6e4830641ed32b9643dc8c1fa08a2da5a7e9b),
+						"vws7ic27.rom",CRC(7335b29c) SHA1(4de6de09f069feecbad2e5ef50032e8d381ff9b1))
+SPINB_ROMEND
+CORE_CLONEDEFNV(vrnwrldm2,vrnwrld,"Verne's World (MOD of vrnwrldm + no flipper kill, locks protected, ball saver fixes, tilt warnings)",2026,"Spinball (Spain)",mSPINBSNMI2,0)

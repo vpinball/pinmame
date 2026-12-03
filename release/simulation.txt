@@ -125,8 +125,8 @@ matches manual 3.3.7: without every ORBITS lamp lit Jupiter holds no ball.  So a
 ball passing straight through either of them is the ordinary case, not a fault.
 Hole 1 is different: it has a real coil and waits for it.
 
-Verne's World (vrnwrld, vrnwrldm)
----------------------------------
+Verne's World (vrnwrld, vrnwrldm, vrnwrldm2)
+--------------------------------------------
 Spinball's 1996 machine.  The simulator keys are:
 
   W/E    Left/Right bumper            S      Slingshot (Expulsor)

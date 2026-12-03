@@ -1453,15 +1453,22 @@ DRIVERNV(hangon)        // 1988 - Hang-On
 // ---------------
 // SPINBALL GAMES
 // ---------------
-DRIVERNV(bushido)       // 1993 - Bushido (Last game by Inder before becoming Spinball - but same hardware)
-DRIVERNV(bushidoa)      // 1993 - Bushido (alternate set A)
-DRIVERNV(bushidob)      // 1993 - Bushido (alternate set B)
-DRIVERNV(mach2)         // 1995 - Mach 2 // or Mach 2.0 Two ?
-DRIVERNV(mach2a)        // 1995 - Mach 2 (alternate set)
-DRIVERNV(jolypark)      // 1996 - Jolly Park
-DRIVERNV(vrnwrld)       // 1996 - Verne's World
+DRIVERNV(bushido)       // 1993    - Bushido (Last game by Inder before becoming Spinball - but same hardware)
+DRIVERNV(bushidoa)      // 1993    - Bushido (alternate set A)
+DRIVERNV(bushidob)      // 1993    - Bushido (alternate set B)
+DRIVERNV(bushidom)      // 12/2026 - Bushido (MOD)
+DRIVERNV(bushidoam)     // 12/2026 - Bushido (alternate set A, MOD)
+DRIVERNV(bushidobm)     // 12/2026 - Bushido (alternate set B, MOD)
+DRIVERNV(mach2)         // 1995    - Mach 2 // or Mach 2.0 Two ?
+DRIVERNV(mach2a)        // 1995    - Mach 2 (alternate set)
+DRIVERNV(mach2m)        // 12/2026 - Mach 2 (MOD)
+DRIVERNV(mach2am)       // 12/2026 - Mach 2 (alternate set, MOD)
+DRIVERNV(jolypark)      // 1996    - Jolly Park
+DRIVERNV(jolyparkm)     // 12/2026 - Jolly Park (MOD)
+DRIVERNV(vrnwrld)       // 1996    - Verne's World
 DRIVERNV(vrnwrldm)      // 11/2026 - Verne's World (MOD)
-DRIVERNV(gunshot)       // 1996 - Gun Shot (vending machine in a pinball cabinet, no display)
+DRIVERNV(vrnwrldm2)     // 12/2026 - Verne's World (MOD 2)
+DRIVERNV(gunshot)       // 1996    - Gun Shot (vending machine in a pinball cabinet, no display)
 
 // ---------------
 // SPLIN BINGO
