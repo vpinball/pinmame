@@ -261,7 +261,8 @@ static READ_HANDLER(snd_cmd_r) {
 
 static struct DACinterface STARGAME_dacInt = {
   2,
-  { 100, 30 }
+  { 100, 30 },
+  { 0, 1 } // DC offset correction for the AY-fed DAC 1 (AC-coupled output); DAC 0 is the MEA8000's, written signed
 };
 
 static struct AY8910interface STARGAME_ay8910Int = {
@@ -270,7 +271,7 @@ static struct AY8910interface STARGAME_ay8910Int = {
   { 30 },
   { 0 },
   { 0 },
-  { DAC_1_data_w },
+  { DAC_1_DC_offset_correction_data_w },
   { 0 }
 };
 

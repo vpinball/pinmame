@@ -142,7 +142,7 @@ static WRITE_HANDLER(nuova_man_w) {
 }
 
 static WRITE_HANDLER(dac_w) {
-  if (!locals.mute) DAC_0_data_w(0, data);
+  if (!locals.mute) DAC_0_DC_offset_correction_data_w(0, data);
 }
 
 static WRITE_HANDLER(enable_w) {
@@ -189,7 +189,7 @@ static PORT_WRITE_START(snd_writeport)
   { M6803_PORT2, M6803_PORT2, enable_w },
 PORT_END
 
-static struct DACinterface nuova_dacInt = { 1, { 30 }};
+static struct DACinterface nuova_dacInt = { 1, { 30 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 /*-------------------
 / exported interface
@@ -596,7 +596,7 @@ static WRITE_HANDLER(bank_w_f1gp) {
 }
 
 static WRITE_HANDLER(dac_w_f1gp) {
-  if (!locals.mute2) DAC_1_data_w(0, data);
+  if (!locals.mute2) DAC_1_DC_offset_correction_data_w(0, data);
 }
 
 static WRITE_HANDLER(enable_w_f1gp) {
@@ -621,7 +621,7 @@ static PORT_WRITE_START(snd_writeport_f1gp)
   { M6803_PORT2, M6803_PORT2, enable_w_f1gp },
 PORT_END
 
-static struct DACinterface nuova_dacInt2 = { 2, { 30, 50 }};
+static struct DACinterface nuova_dacInt2 = { 2, { 30, 50 }, { 1, 1 }}; // DC offset correction: the output is AC-coupled
 
 MACHINE_DRIVER_START(f1gp)
   MDRV_IMPORT_FROM(by35)

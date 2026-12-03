@@ -454,10 +454,10 @@ static READ_HANDLER(m1000_r) {
 }
 
 static WRITE_HANDLER(m1800_w) {
-  if (data & 1) DAC_0_data_w(0, 0x80);
-  if (data & 2) DAC_0_data_w(0, 0x00);
-  if (data & 4) DAC_1_data_w(0, 0x80);
-  if (data & 8) DAC_1_data_w(0, 0x00);
+  if (data & 1) DAC_DC_offset_correction_data_w(0, 0x80);
+  if (data & 2) DAC_DC_offset_correction_data_w(0, 0x00);
+  if (data & 4) DAC_DC_offset_correction_data_w(1, 0x80);
+  if (data & 8) DAC_DC_offset_correction_data_w(1, 0x00);
 }
 
 static MEMORY_READ_START(ekky_readmem)
@@ -473,7 +473,8 @@ MEMORY_END
 
 static struct DACinterface ekky_dacInt = {
   2,
-  { 30, 15 }
+  { 30, 15 },
+  { 1, 1 } // DC offset correction: the output is AC-coupled (the square waves swing between 0x00 and 0x80)
 };
 
 MACHINE_DRIVER_START(LTD3_EKKY)

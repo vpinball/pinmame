@@ -337,7 +337,7 @@ static const struct via6522_interface jvh_via[] = {{
   /*irq                */ jvh_irq
 },{
   /*i: A/B,CA/B1,CA/B2 */ 0, 0, 0, 0, 0, 0,
-  /*o: A/B,CA/B2       */ DAC_0_data_w, vol2_w, 0, 0,
+  /*o: A/B,CA/B2       */ DAC_0_DC_offset_correction_data_w, vol2_w, 0, 0,
   /*irq                */ jvh_firq
 }};
 
@@ -812,7 +812,7 @@ static struct YM2203interface ym2203_interface = {
 
 static struct YM3812interface ym3812_interface = { 1, 1000000, { 60 }};
 
-static struct DACinterface dac_interface = { 1, { 30 }};
+static struct DACinterface dac_interface = { 1, { 30 }, { 1 }}; // DC offset correction: the output is AC-coupled (silence is streamed as 0x80)
 
 static DISCRETE_SOUND_START(discInt)
 	DISCRETE_INPUT(NODE_01,1,0x0003,0) // tone

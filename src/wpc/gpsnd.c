@@ -1027,7 +1027,7 @@ static WRITE_HANDLER(gpsm3_data_w) {
     pia_set_input_b(GPS_PIA0, gps_locals.sndCmd);
 }
 
-static struct DACinterface msu3_dacInt = { 1, { 30 }};
+static struct DACinterface msu3_dacInt = { 1, { 30 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 MEMORY_READ_START(gps3_readmem)
   { 0x0000, 0x007f, MRA_RAM },
@@ -1040,7 +1040,7 @@ MEMORY_END
 MEMORY_WRITE_START(gps3_writemem)
   { 0x0000, 0x007f, MWA_RAM },
   { 0x0810, 0x0813, pia_w(GPS_PIA0) },
-  { 0x3000, 0x3000, DAC_0_data_w },
+  { 0x3000, 0x3000, DAC_0_DC_offset_correction_data_w },
 MEMORY_END
 
 /*-------------------

@@ -1901,7 +1901,7 @@ static MEMORY_WRITE_START(gpsnd_writemem)
   { 0x6000, 0x6003, pia_w(2) },
 MEMORY_END
 
-static struct DACinterface grand_dacInt = { 1, { 50 }};
+static struct DACinterface grand_dacInt = { 1, { 50 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 MACHINE_DRIVER_START(by35_GP)
   MDRV_IMPORT_FROM(by35)
@@ -1921,7 +1921,7 @@ static READ_HANDLER(pia_b_r) { cpu_set_irq_line(gplocals.brdData.cpuNo, 0, CLEAR
 
 static const struct pia6821_interface grand_pia = {
   /*i: A/B,CA/B1,CA/B2 */ 0,pia_b_r, 0,0, 0,0,
-  /*o: A/B,CA/B2       */ DAC_0_data_w,0, 0,0,
+  /*o: A/B,CA/B2       */ DAC_0_DC_offset_correction_data_w,0, 0,0,
   /*irq: A/B           */ 0, 0
 };
 

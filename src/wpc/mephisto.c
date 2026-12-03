@@ -1416,7 +1416,7 @@ static struct YM3812interface cirsa_ym3812Int = {
   { ym3812_irq },			/* IRQ Callback */
 };
 
-static struct DACinterface cirsa_dacInt = { 1, { 50 }};
+static struct DACinterface cirsa_dacInt = { 1, { 50 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 /*-- Sound ROM banking (plate 11, PDF p.34) ------------------------------
 /  IC20, a 74LS373, latches the bank byte.  Three of its outputs drive IC22
@@ -1592,7 +1592,7 @@ static MEMORY_WRITE_START(mephisto_writesnd)
      observing this firmware, and mapping 0x0F00 is right under either.
      Mephisto writes only 0x0800, so this line changes nothing for it. */
   { 0x10f00, 0x10f00, bank_w },
-  { 0x11000, 0x11000, DAC_0_data_w },
+  { 0x11000, 0x11000, DAC_0_DC_offset_correction_data_w },
 MEMORY_END
 
 /* Sport 2000 only: the two maps above plus the OPL2, an address/data pair with
@@ -1615,7 +1615,7 @@ static MEMORY_WRITE_START(cirsa_writesnd)
   { 0x10000, 0x107ff, MWA_RAM },
   { 0x10800, 0x10800, bank_w },
   { 0x10f00, 0x10f00, bank_w },
-  { 0x11000, 0x11000, DAC_0_data_w },
+  { 0x11000, 0x11000, DAC_0_DC_offset_correction_data_w },
   { 0x11800, 0x11800, YM3812_control_port_0_w },
   { 0x11801, 0x11801, YM3812_write_port_0_w },
 MEMORY_END

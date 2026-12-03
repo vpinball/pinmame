@@ -263,7 +263,11 @@ MACHINE_DRIVER_START(by51)
   MDRV_SOUND_ADD(AY8910, sp_ay8910Int)
 MACHINE_DRIVER_END
 
-static struct DACinterface sp_dacInt = { 1, { 20 }};
+// The 8-bit DACs of the -51N, Squawk & Talk and Cheap Squeak boards are unipolar (code 0 = 0V), and the sound programs leave them
+// on the last value written (e.g. 0xFF after Mr. & Mrs. Pac-Man's coin sound). The real boards are AC-coupled in front of the amp,
+// so that DC never reaches the speaker; mixed as-is it eats headroom and may make every gap in the host's audio stream click.
+// So they all go through the DC offset correction (see dac.c)
+static struct DACinterface sp_dacInt = { 1, { 20 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 static MEMORY_READ_START(sp51N_readmem)
   { 0x0000, 0x007f, MRA_RAM },
@@ -274,7 +278,7 @@ MEMORY_END
 static MEMORY_WRITE_START(sp51N_writemem)
   { 0x0000, 0x007f, MWA_RAM },
   { 0x0080, 0x00ff, pia_w(SP_PIA0) },
-  { 0x1000, 0x1000, DAC_0_data_w },
+  { 0x1000, 0x1000, DAC_0_DC_offset_correction_data_w },
 MEMORY_END
 
 MACHINE_DRIVER_START(by51N)
@@ -465,7 +469,7 @@ const struct sndbrdIntf by61Intf = {
   "BYSNT", snt_init, NULL, snt_diag, snt_manCmd_w, snt_data_w, NULL, snt_ctrl_w, NULL, 0//SNDBRD_NODATASYNC|SNDBRD_NOCTRLSYNC
 };
 static struct TMS5220interface snt_tms5220Int = { 640000, 75, snt_5220Irq, snt_5220Rdy };
-static struct DACinterface     snt_dacInt = { 1, { 20 }};
+static struct DACinterface     snt_dacInt = { 1, { 20 }, { 1 }}; // DC offset correction: the output is AC-coupled
 static struct AY8910interface  snt_ay8910Int = { 1, 3579545./4., {25}, {snt_8910a_r}};
 
 static MEMORY_READ_START(snt_readmem)
@@ -480,7 +484,7 @@ static MEMORY_WRITE_START(snt_writemem)
   { 0x0000, 0x007f, MWA_RAM },
   { 0x0080, 0x0083, pia_w(SNT_PIA0) },
   { 0x0090, 0x0093, pia_w(SNT_PIA1) },
-  { 0x1000, 0x1000, DAC_0_data_w },
+  { 0x1000, 0x1000, DAC_0_DC_offset_correction_data_w },
   { 0xc000, 0xffff, MWA_ROM },
 MEMORY_END
 
@@ -494,7 +498,7 @@ MACHINE_DRIVER_START(by61)
   MDRV_SOUND_ADD(AY8910,  snt_ay8910Int)
 MACHINE_DRIVER_END
 
-static struct DACinterface     snt_dacInt2 = { 2, { 20, 20 }};
+static struct DACinterface     snt_dacInt2 = { 2, { 20, 20 }, { 1, 1 }}; // DC offset correction: the output is AC-coupled
 
 static MEMORY_READ_START(snt_readmem2)
   { 0x0000, 0x007f, MRA_RAM },
@@ -508,7 +512,7 @@ static MEMORY_WRITE_START(snt_writemem2)
   { 0x0000, 0x007f, MWA_RAM },
   { 0x0080, 0x0083, pia_w(SNT2_PIA0) },
   { 0x0090, 0x0093, pia_w(SNT2_PIA1) },
-  { 0x1000, 0x1000, DAC_1_data_w },
+  { 0x1000, 0x1000, DAC_1_DC_offset_correction_data_w },
   { 0xc000, 0xffff, MWA_ROM },
 MEMORY_END
 
@@ -721,7 +725,7 @@ const struct sndbrdIntf by45Intf = {
    after the strobe, so it does not depend on which code reads port 2 in between.
    Note: after a sound CPU reset the Turbo Cheap Squeak program runs a ROM and RAM self-test
    (about 5 s on cityslck) before it enables its command interrupt. */
-static struct DACinterface cs_dacInt = { 1, { 20 }};
+static struct DACinterface cs_dacInt = { 1, { 20 }, { 1 }}; // DC offset correction: the output is AC-coupled
 static MEMORY_READ_START(cs_readmem)
   { 0x0000, 0x001f, m6803_internal_registers_r },
   { 0x0080, 0x00ff, MRA_RAM },	/*Internal RAM*/
@@ -736,7 +740,7 @@ static PORT_READ_START(cs_readport)
   { M6803_PORT2, M6803_PORT2, cs_port2_r },
 PORT_END
 static PORT_WRITE_START(cs_writeport)
-  { M6803_PORT1, M6803_PORT1, DAC_0_data_w },
+  { M6803_PORT1, M6803_PORT1, DAC_0_DC_offset_correction_data_w },
   { M6803_PORT2, M6803_PORT2, cs_port2_w },
 PORT_END
 

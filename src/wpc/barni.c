@@ -340,14 +340,14 @@ static MEMORY_WRITE_START(snd_writemem)
   { 0x0000, 0x007f, MWA_RAM },
   { 0x0080, 0x0083, pia_w(2) },
   { 0x0090, 0x0093, pia_w(3) },
-  { 0x1000, 0x1000, DAC_0_data_w },
+  { 0x1000, 0x1000, DAC_0_DC_offset_correction_data_w },
 MEMORY_END
 
 static void snd_5220Irq(int state) { pia_set_input_cb1(3, (sndlocals.pia1cb1 = !state)); }
 static void snd_5220Rdy(int state) { pia_set_input_ca2(3, (sndlocals.pia1ca2 = state)); }
 
 static struct TMS5220interface snd_tms5220Int = { 640000, 75, snd_5220Irq, snd_5220Rdy };
-static struct DACinterface     snd_dacInt = { 1, { 20 }};
+static struct DACinterface     snd_dacInt = { 1, { 20 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 // driver and games
 

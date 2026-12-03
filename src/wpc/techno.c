@@ -325,6 +325,9 @@ static struct Y8950interface tecno_y8950Intf =
 	{ NULL }, { key_w },
 };
 
+// TODO: the 8-bit DAC is unipolar and plays the samples (commands 40-4E), so like the other boards it most likely wants the DC
+// offset correction (DAC_0_DC_offset_correction_data_w and dc_offset_correction = 1, see dac.c). Left as-is until the sample
+// ROMs are dumped (the empty sockets read FF, a constant level), as there is nothing to verify it against
 struct DACinterface tecno_dacInt =
 {
 	1,			/* 1 chip */

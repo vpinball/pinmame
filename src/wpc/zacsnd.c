@@ -155,7 +155,7 @@ static WRITE_HANDLER(sp1346_data_w);
 const struct sndbrdIntf zac1346Intf = {
   "ZAC1346", sp_init, NULL, sp_diag, sp1346_data_w, sp1346_data_w, NULL, NULL, NULL, 0
 };
-static struct DACinterface sp1346_dacInt = { 1, { 25 }};
+static struct DACinterface sp1346_dacInt = { 1, { 25 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 static struct {
   struct sndbrdData brdData;
@@ -224,7 +224,7 @@ static READ_HANDLER(ram_r) {
 }
 static READ_HANDLER(sp1346_data_r) { return (core_getDip(0) << 4) | splocals.lastcmd; }
 static READ_HANDLER(test_r) { return splocals.tc; }
-static WRITE_HANDLER(dac_w) { DAC_0_data_w(0, core_revbyte(data)); }
+static WRITE_HANDLER(dac_w) { DAC_DC_offset_correction_data_w(0, core_revbyte(data)); }
 
 static PORT_READ_START(i8035_readport)
   { 0x00, 0x7f, ram_r },
@@ -312,8 +312,8 @@ const struct sndbrdIntf zac1370Intf = {
 };
 
 static struct TMS5220interface sns_tms5220Int = { 640000, 75, sns_5220Irq, sns_5220Rdy }; // the frequency may vary by up to 30 percent!!!
-static struct DACinterface     sns_dacInt = { 1, { 20 }};
-static struct DACinterface     sns2_dacInt = { 2, { 20, 20 }};
+static struct DACinterface     sns_dacInt = { 1, { 20 }, { 1 }}; // DC offset correction: the output is AC-coupled
+static struct DACinterface     sns2_dacInt = { 2, { 20, 20 }, { 1, 0 }}; // dto. for DAC 0, DAC 1 is never written
 static struct AY8910interface  sns_ay8910Int = { 1, 3579545./4., {25}, {sns_8910a_r}, {0}, {0}, {sns_8910b_w}};
 // sns2_ay8910Int: There is no handler for the B port write of the 2nd AY chip. In fact the code never actually uses the additional functions, so the 2nd AY chip is never accessed on any (known) game/ROM that has the 1B13136 sound board.
 static struct AY8910interface  sns2_ay8910Int = { 2, 3579545./4., {25, 25}, {sns_8910a_r, sns2_8910a_r}, {0, 0}, {0, 0}, {sns_8910b_w, 0}};
@@ -492,7 +492,7 @@ static void sns_diag(int button) {
 }
 
 static WRITE_HANDLER(sns_dac_w) {
-  if (core_gameData->hw.soundBoard != SNDBRD_ZAC1370 || !snslocals.dacMute) DAC_0_data_w(offset, data);
+  if (core_gameData->hw.soundBoard != SNDBRD_ZAC1370 || !snslocals.dacMute) DAC_0_DC_offset_correction_data_w(offset, data);
 }
 
 static void writeToCEM(void) {

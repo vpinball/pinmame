@@ -76,7 +76,7 @@ PORT_END
 
 static PORT_WRITE_START(snd_writeport)
   { 0x00, 0x00, mute_w },
-  { 0x01, 0x01, DAC_0_data_w },
+  { 0x01, 0x01, DAC_0_DC_offset_correction_data_w },
 PORT_END
 
 /*-------------------
@@ -86,7 +86,7 @@ const struct sndbrdIntf rowametIntf = {
   "ROWAMET", rowamet_init, NULL, NULL, rowamet_data_w, rowamet_data_w, NULL, NULL, NULL, SNDBRD_NODATASYNC|SNDBRD_NOCTRLSYNC
 };
 
-static struct DACinterface rowamet_dac_intf = { 1, { 25 }};
+static struct DACinterface rowamet_dac_intf = { 1, { 25 }, { 1 }}; // DC offset correction: the output is AC-coupled
 
 MACHINE_DRIVER_START(rowamet)
   MDRV_IMPORT_FROM(taito)
