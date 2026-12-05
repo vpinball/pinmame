@@ -26,6 +26,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
@@ -93,6 +94,11 @@ public:
 	// A symbolic link of the machine's root filesystem the game reads with readlink(), outside the
 	// title's own files: /usr/local/spike/display.hex names the display a title has
 	void add_link(const std::string &path, const std::string &target) { m_links[path] = target; }
+	// The sound calls the game took since the last take, oldest first, for AltSound: up to `capacity`
+	// 16-bit call ids (the index in the program's sound_effect_table_data) into dst; returns how many.
+	// The game's quiet and kill functions are reported as its quiet-track calls, 3 + the track. Only
+	// with a program whose symbol table has these functions (see install_sound_call_trap)
+	size_t take_sound_calls(uint16_t *dst, size_t capacity);
 
 private:
 	struct file;
@@ -119,6 +125,8 @@ private:
 		uint32_t futex_bitset = 0;
 		uint64_t poll_deadline = 0;  // a retried poll/select keeps its deadline here
 		int read_wait_fd = -1;       // the device a retried read waits on, to log it once
+		// sound_effect_request calls this thread is in: the call id and where the call returns to
+		std::vector<std::pair<uint16_t, uint32_t>> sound_calls;
 	};
 
 	enum class block_kind { none, result_later, retry };
@@ -151,6 +159,11 @@ private:
 	std::map<std::string, std::string> m_links; // add_link()
 	std::string m_cwd = "/";
 	sigaction_entry m_sigactions[65];
+	enum class trap_kind { sound_request, quiet_track, kill };
+	struct code_trap { trap_kind kind; uint32_t fn; };
+	std::vector<code_trap> m_traps;       // the game's sound functions whose push is a SWI (install_sound_call_trap)
+	uint32_t m_sound_slots = 0;           // the game's eight script slots (sound_scripts)
+	std::deque<uint16_t> m_sound_calls;   // calls the game took, for take_sound_calls()
 
 	void stop(const std::string &reason);
 	// A new process running the game program, as the kernel starts one: new memory with the
@@ -181,6 +194,10 @@ private:
 	bool load_elf(const std::vector<uint8_t> &elf, uint32_t &entry, uint32_t &phdr, uint32_t &phnum, std::string &error);
 	bool build_stack(uint32_t entry, uint32_t phdr, uint32_t phnum, uint32_t &sp, std::string &error);
 	void write_kuser_page();
+	void install_sound_call_trap();
+	void on_sound_call_trap(uint32_t comment);
+	void report_sound_call(uint16_t id);
+	template <typename F> void report_quiet(F match);
 
 	// paths and files
 	std::string guest_absolute(const std::string &path) const;
