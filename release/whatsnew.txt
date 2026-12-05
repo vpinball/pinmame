@@ -49,6 +49,7 @@ Fixed sounds.dat for WPCS (especially Twilight Zone) (and some general cleanups 
 Added sound commands of 725 games to sound.dat (unnamed for now)
 
 Altsound: swap Info and Error log levels
+          add support for loop points in sound files
 
 Fixed colorize DMD option
 
