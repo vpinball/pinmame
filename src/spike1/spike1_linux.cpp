@@ -294,6 +294,131 @@ void spike1_linux::write_kuser_page()
 	w(0xffff0ffc, 2);                            // __kuser_helper_version: the three helpers above
 }
 
+// ---------------------------------------------------------------- sound calls
+//
+// AltSound plays a pack's file for each sound call the game makes: the 16-bit id of an entry of its
+// sound_effect_table_data, which picks the script (and so the sounds) to play. Every call, from the
+// game's request functions and from its follow-up queue, goes through the static
+// sound_effect_request(id, ...), which returns the request's id, never 0, when the game takes the
+// call, and 0 when it refuses it (a sound of higher priority holds the tracks the call needs, for
+// one); a refused call is not heard, so only the calls taken are reported.
+//
+// The game also stops sounds without a call: sys_sound_quiet_track(n) (and
+// sys_sound_quiet_all_tracks(), at a game's start and end, a tilt...) frees the scripts playing on
+// physical track n, sys_sound_effect_kill(id) the scripts of call id (all of them for 0). These are
+// reported as the game's own calls that do the same: se_quiet_track_0 to _7, ids 3 to 10 in every
+// title's table (sound_effect_request itself treats 3 to 10 apart), once for each track that had a
+// script playing. Track 0 is the music's.
+//
+// Each function's first instruction, its push, becomes a SWI: the handler does its part and goes on
+// with the push, which runs from the helper page, then jumps back into the function. For
+// sound_effect_request it also notes the call and sends the return to a SWI on the helper page,
+// which reports the call if the function returned non-zero. No per-instruction cost; this needs the
+// symbols only, and the layout of the eight script slots (sound_scripts, 0xac bytes each: the call
+// id at 0x9c, 1 at 0xa0 while the slot plays, its physical tracks' mask at 0xa1), the same in
+// Ghostbusters, Game of Thrones, KISS and Whoa Nellie; with a table of another size, only the calls
+// are reported.
+
+namespace {
+constexpr uint32_t TRAP_SWI = 0x5c1000;           // + the trap's index, in place of the function's push
+constexpr uint32_t TRAP_RETURN_SWI = 0x5c10ff;    // where sound_effect_request returns to
+constexpr uint32_t TRAMPOLINES = 0xffff0e00;      // free space on the helper page, below the helpers: 16 bytes a trap
+constexpr uint32_t TRAP_RETURN = TRAMPOLINES + 0xfc;
+constexpr size_t SOUND_CALLS_KEPT = 256;          // the oldest calls a host has not taken go first
+constexpr uint16_t SOUND_CALL_QUIET_TRACK_0 = 3;  // se_quiet_track_0; track n's is 3 + n
+constexpr uint32_t SLOTS = 8, SLOT_SIZE = 0xac, SLOT_CALL = 0x9c, SLOT_PLAYING = 0xa0, SLOT_TRACKS = 0xa1;
+}
+
+void spike1_linux::install_sound_call_trap()
+{
+	m_traps.clear();
+	m_sound_slots = 0;
+	if (symbol_size("sound_scripts") == SLOTS * SLOT_SIZE) m_sound_slots = symbol("sound_scripts");
+	const struct { const char *name; trap_kind kind; bool slots; } wanted[] = {
+		{ "_ZL20sound_effect_requesttRjbijjjj", trap_kind::sound_request, false },
+		{ "_Z21sys_sound_quiet_trackh", trap_kind::quiet_track, true },
+		{ "_Z21sys_sound_effect_killt", trap_kind::kill, true } };
+	for (const auto &w : wanted) {
+		const uint32_t fn = symbol(w.name);
+		uint32_t first = 0;
+		if (!fn || (w.slots && !m_sound_slots)) continue; // no symbol table (Heavy Metal), or an ELG title
+		// an ARM function that starts with push {..., lr}: the push runs as well from anywhere
+		if ((fn & 3) || !m_mem.read32(fn, first) || (first & 0xffffc000u) != 0xe92d4000u) {
+			SPIKE1_LOG(std::string("sound calls: ") + w.name + " at " + hex(fn) + " does not start with a push; not reported");
+			continue;
+		}
+		const uint32_t index = uint32_t(m_traps.size()), at = TRAMPOLINES + 16 * index;
+		m_mem.write32(at, first);                                  // push {..., lr}
+		m_mem.write32(at + 4, 0xe51ff004);                         // ldr pc, [pc, #-4]
+		m_mem.write32(at + 8, fn + 4);                             // the function's second instruction
+		m_mem.write32(fn, 0xef000000 | (TRAP_SWI + index));
+		m_traps.push_back({ w.kind, fn });
+		SPIKE1_LOG(std::string("sound calls: ") + w.name + " at " + hex(fn) + " reported");
+	}
+	m_mem.write32(TRAP_RETURN, 0xef000000 | TRAP_RETURN_SWI);
+}
+
+void spike1_linux::report_sound_call(uint16_t id)
+{
+	if (m_sound_calls.size() >= SOUND_CALLS_KEPT) m_sound_calls.pop_front();
+	m_sound_calls.push_back(id);
+}
+
+// The quiet calls for the physical tracks of the slots that play and that `match` picks
+template <typename F> void spike1_linux::report_quiet(F match)
+{
+	uint32_t tracks = 0;
+	for (uint32_t k = 0; k < SLOTS; k++) {
+		uint8_t slot[SLOT_SIZE];
+		if (m_mem.read(m_sound_slots + k * SLOT_SIZE, slot, SLOT_SIZE) && slot[SLOT_PLAYING] && match(slot))
+			tracks |= slot[SLOT_TRACKS];
+	}
+	for (uint16_t n = 0; n < 8; n++)
+		if (tracks & (1u << n)) report_sound_call(uint16_t(SOUND_CALL_QUIET_TRACK_0 + n));
+}
+
+void spike1_linux::on_sound_call_trap(uint32_t comment)
+{
+	auto &calls = m_current->sound_calls;
+	if (comment == TRAP_RETURN_SWI) { // sound_effect_request returns
+		if (calls.empty()) { stop("sound_effect_request returned without a call, thread " + std::to_string(m_current->tid)); return; }
+		const auto call = calls.back();
+		calls.pop_back();
+		if (m_cpu.reg(0)) report_sound_call(call.first);
+		// back to the caller as the function's pop {..., pc} would go, to Thumb code for an odd address
+		spike1_cpu_device::context ctx;
+		m_cpu.save_context(ctx);
+		ctx.r[15] = call.second & ~1u;
+		ctx.cpsr = (call.second & 1) ? ctx.cpsr | 0x20 : ctx.cpsr & ~0x20u;
+		m_cpu.load_context(ctx);
+		return;
+	}
+	const uint32_t index = comment - TRAP_SWI, arg = m_cpu.reg(0);
+	switch (m_traps[index].kind) {
+	case trap_kind::sound_request:
+		calls.emplace_back(uint16_t(arg), m_cpu.reg(14));
+		m_cpu.set_reg(14, TRAP_RETURN);
+		break;
+	case trap_kind::quiet_track: // sys_sound_quiet_track(track)
+		if (arg < 8) report_quiet([&](const uint8_t *slot) { return (slot[SLOT_TRACKS] >> arg) & 1; });
+		break;
+	case trap_kind::kill: // sys_sound_effect_kill(id): 0 for all
+		report_quiet([&](const uint8_t *slot) { const uint16_t id = uint16_t(slot[SLOT_CALL] | slot[SLOT_CALL + 1] << 8); return !(arg & 0xffff) || id == (arg & 0xffff); });
+		break;
+	}
+	m_cpu.set_reg(15, TRAMPOLINES + 16 * index);
+}
+
+size_t spike1_linux::take_sound_calls(uint16_t *dst, size_t capacity)
+{
+	size_t n = 0;
+	for (; n < capacity && !m_sound_calls.empty(); n++) {
+		dst[n] = m_sound_calls.front();
+		m_sound_calls.pop_front();
+	}
+	return n;
+}
+
 bool spike1_linux::build_stack(uint32_t entry, uint32_t phdr, uint32_t phnum, uint32_t &sp, std::string &error)
 {
 	uint32_t cursor = spike1_memory::STACK_TOP;
@@ -382,6 +507,7 @@ bool spike1_linux::start_process(std::string &error)
 		m_symbol_sizes[s.name] = s.size;
 	}
 	write_kuser_page();
+	install_sound_call_trap();
 
 	m_fds.clear();
 	for (int fd = 0; fd < 3; fd++) {
@@ -641,6 +767,7 @@ void spike1_linux::exit_thread(int32_t code, std::string &note)
 void spike1_linux::on_swi(uint32_t comment)
 {
 	if (m_status != status::running) { m_cpu.end_slice(); return; }
+	if (comment == TRAP_RETURN_SWI || (comment >= TRAP_SWI && comment - TRAP_SWI < m_traps.size())) { on_sound_call_trap(comment); return; }
 	// EABI passes the number in r7 with SWI 0; the old ABI put 0x900000 + number in the instruction
 	const uint32_t nr = comment ? comment - 0x900000 : m_cpu.reg(7);
 	uint32_t a[7];

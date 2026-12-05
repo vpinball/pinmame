@@ -48,6 +48,7 @@
 #include "core.h"
 #include "cpuintrf.h"
 #include "usrintrf.h"
+#include "snd_cmd.h"
 #include "spike1.h"
 #include "../spike1/spike1_public.h"
 #include "../spike1/spike1_debug.h"
@@ -417,6 +418,14 @@ static void spike1_sync_io(void)
   for (i = 0; i < SPIKE1_MAXMECHS; i++) {
     int position = 0;
     locals.mech[i] = spike1_pinmame_motor((unsigned)i, &position, NULL) ? position : 0;
+  }
+  /* the sound calls the game took, for AltSound: each the 16-bit id of an entry of the game's sound
+     effect table, which picks what the game plays; a SPIKE 1 AltSound pack is keyed on these ids */
+  {
+    unsigned short calls[32];
+    unsigned n, k;
+    while ((n = spike1_pinmame_sound_calls(calls, 32)) > 0)
+      for (k = 0; k < n; k++) snd_cmd_log(0, calls[k]);
   }
   /* the DMD: a new frame when the game has sent one (a title with the RGB matrix instead draws it as video, spike1_rgb_video) */
   if ((core_gameData->lcdLayout->type & CORE_SEGALL) == CORE_DMD && spike1_pinmame_dmd(NULL) != locals.dmdFrames) {
