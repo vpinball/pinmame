@@ -147,6 +147,11 @@ int spike1_pinmame_needs_video_key(void);
    left/right, and returns how many it took */
 unsigned spike1_pinmame_audio_rate(void);
 unsigned spike1_pinmame_audio(short *dst, unsigned frames);
+/* The sound calls the game made and took since the last call, oldest first, as AltSound packs are
+   keyed: each the 16-bit id of an entry of the program's sound effect table. Up to capacity ids into
+   ids; returns how many. Only for a program with a symbol table (not Heavy Metal's) and not for the
+   ELG titles, which play their WAV files another way */
+unsigned spike1_pinmame_sound_calls(unsigned short *ids, unsigned capacity);
 
 #ifdef __cplusplus
 }
