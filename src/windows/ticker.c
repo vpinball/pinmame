@@ -320,27 +320,49 @@ void uOverSleep(const UINT64 u)
 	}
 }
 
-// skips sleeping completely if u < 4000 (=4ms), otherwise will undersleep by -3000 to -2000 (=-3 to -2ms)
-// needs timeBeginPeriod(1) before calling 1st time to make the Sleep(1) in here behave more or less accurately (and timeEndPeriod(1) after not needing that precision anymore)
-// but MAME code does this already
+// With high resolution waitable timers (Windows 10 and later), performs a fully evented wait right up to the
+// requested duration: the wait may overshoot by the timer resolution (~0.5ms) which the caller's pacing loop
+// absorbs, in exchange for not spinning at all. The legacy path skipped sleeping for waits below 4ms, leaving
+// the caller's pacing loop to spin for most of every sub-frame sync point (low latency throttle) and burning
+// a full core for nothing; the evented wait jitter is irrelevant since even +-1ms evenly distributes the
+// emulation far better than the 16.6ms frame chunking the sub-frame pacing replaces.
+// The fallback for older Windows versions skips sleeping completely if u < 4000 (=4ms), otherwise undersleeps
+// by -3000 to -2000 (=-3 to -2ms).
 void uUnderSleep(const UINT64 u)
 {
-	LARGE_INTEGER TimerEndSleep;
-	LARGE_INTEGER TimerNow;
-
 	if (sTimerInit == 0)
 		wintimer_init();
 
-	if (u <= 4000) // Sleep < 4ms? -> exit
-		return;
-
-	QueryPerformanceCounter(&TimerNow);
-	TimerEndSleep.QuadPart = TimerNow.QuadPart + (((u - 4000ull) * TimerFreq.QuadPart) / 1000000ull);
-
-	while (TimerNow.QuadPart < TimerEndSleep.QuadPart)
+	if (highrestimer)
 	{
-		Sleep(1); // really pause thread for 1-2ms (depending on OS)
+		HANDLE timer = CreateWaitableTimerEx(NULL, NULL, CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, TIMER_ALL_ACCESS);
+		if (timer)
+		{
+			LARGE_INTEGER ft;
+			ft.QuadPart = -(LONGLONG)(u * 10ull); // relative due time in 100ns units
+			if (SetWaitableTimer(timer, &ft, 0, NULL, NULL, 0))
+				WaitForSingleObject(timer, INFINITE);
+			CloseHandle(timer);
+			return;
+		}
+	}
+
+	// Legacy fallback (pre Windows 10): coarse Sleep(1) pacing, undershooting on purpose
+	{
+		LARGE_INTEGER TimerEndSleep;
+		LARGE_INTEGER TimerNow;
+
+		if (u <= 4000) // Sleep < 4ms? -> exit
+			return;
+
 		QueryPerformanceCounter(&TimerNow);
+		TimerEndSleep.QuadPart = TimerNow.QuadPart + (((u - 4000ull) * TimerFreq.QuadPart) / 1000000ull);
+
+		while (TimerNow.QuadPart < TimerEndSleep.QuadPart)
+		{
+			Sleep(1); // really pause thread for 1-2ms (depending on OS)
+			QueryPerformanceCounter(&TimerNow);
+		}
 	}
 }
 
