@@ -16,6 +16,7 @@
 #include "core.h"
 #include "sound/ay8910.h"
 #include "sndbrd.h"
+#include "snd_cmd.h"
 
 #define JP_IRQFREQ 484*2 /* IRQ frequency */
 #define JP_CPUFREQ 4000000 /* CPU clock frequency */
@@ -137,8 +138,43 @@ static PORT_WRITE_START(VD_writeport)
   {0xc0,0xc0, col_w},
 PORT_END
 
+/* No sound board and no sound command: the Z80 writes the two AY-8910 itself. The game queues the
+   number of a sound in RAM, and a routine moves it to the byte the interrupt plays from (which takes it
+   and clears it), unless it is the sound playing already: "LD A,(cur); LD H,A; AND 1F; CP L; RET Z;
+   LD A,H; AND E0; OR L; LD (cur),A". The sound number stored there (the low 5 bits, the others are
+   flags kept from before) is the sound command. The routine is found in the program by its shape. */
+static struct { int addr, pc; } vdcmd;
+
+static WRITE_HANDLER(vd_cmd_w) {
+  memory_region(REGION_CPU1)[vdcmd.addr] = data;
+  if (activecpu_get_previouspc() == vdcmd.pc)
+    snd_cmd_log(0, data & 0x1f);
+}
+
+static void vd_findSounds(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a;
+  memset(&vdcmd, 0, sizeof(vdcmd));
+  for (a = 0; a < 0x6000 - 16; a++) {
+    const UINT8 *c = rom + a;
+    if (c[0] == 0x3a && c[3] == 0x67 && c[4] == 0xe6 && c[5] == 0x1f && c[6] == 0xbd && c[7] == 0xc8 && c[8] == 0x7c &&
+        c[9] == 0xe6 && c[10] == 0xe0 && c[11] == 0xb5 && c[12] == 0x32 && c[13] == c[1] && c[14] == c[2]) {
+      int addr = c[1] | (c[2] << 8);
+      if (vdcmd.pc || addr < 0x6000 || addr > 0x67ff) { // not a single one, don't guess
+        memset(&vdcmd, 0, sizeof(vdcmd));
+        return;
+      }
+      vdcmd.addr = addr;
+      vdcmd.pc = a + 12;
+    }
+  }
+  if (vdcmd.pc)
+    install_mem_write_handler(0, vdcmd.addr, vdcmd.addr, vd_cmd_w);
+}
+
 static MACHINE_INIT(VD) {
   memset(&locals, 0, sizeof locals);
+  vd_findSounds();
 }
 
 #define VD_INPUT_PORTS_START(name,balls) \
