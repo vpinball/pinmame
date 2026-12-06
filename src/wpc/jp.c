@@ -27,6 +27,7 @@
 #include "jp.h"
 #include "sound/ay8910.h"
 #include "machine/4094.h"
+#include "snd_cmd.h"
 
 #define JP_VBLANKFREQ   60 /* VBLANK frequency */
 #define JP_CPUFREQ 4000000 /* CPU clock frequency */
@@ -273,8 +274,102 @@ static MEMORY_WRITE_START(JP_writemem)
   {0xc000,0xc007, lamp2_w},
 MEMORY_END
 
+/* Sound commands. Nothing on these boards carries a sound number as such, so the stores that hand one
+   to the game's own sound code are trapped instead (found in the program by their code):
+   - The external sound board (Halley Comet, Aqualand, America 1492, Olympus, Petaco 2, and also in
+     Lortium and Pimbal) gets its command as a burst of NMI pulses: the game asks for sound n by setting
+     a count in RAM to n + 3, and the interrupt sends that many pulses at once, then clears the count
+     ("LD A,(count); ...; LD IX,$C005; ...; OR A; RET Z; LD B,A; XOR A; LD (count),A", then a DJNZ loop
+     of pulses). The number of pulses, what the board receives, is the command.
+   - The AY-8910 on the CPU board plays sounds of the game's own too. In the games with the external
+     board, a sound number in RAM selects six tone registers from a table; the routine that sets them
+     ("LD A,(n); OR A; RET Z; DI; LD HL,$6000; CP $FF ...") ends with "XOR A; CPL; LD (n),A". Its
+     number is logged as 0x100 + n.
+   - In the games with the AY-8910 only (Faeton, Petaco new hardware, and Lortium and Pimbal), the AY
+     runs scripts: a sound number in RAM picks the script ("LD A,(n); OR A; RET Z; CP $FF; RET Z; ADD
+     A,A; ... LD HL,table; ... LD (script),DE"), and the routine marks the number as taken with
+     "CPL; LD (n),A". Its number is logged as 0x200 + n.
+   - Petaco (the first hardware, two AY-8910s on the CPU board) plays its sounds from a task of its
+     own, which takes the number the game has set in RAM by copying it to the number it plays
+     ("LD A,(request); OR A; JR NZ ...; ...; JR ...; LD (playing),A"). That number is logged as 0x100 + n.
+   Only the store done by that code counts, logging the value it replaces (the value it stores for Petaco) */
+#define JP_MAX_CMDS 3
+static struct { int addr, ram, pc, base, logNew; } jpCmd[JP_MAX_CMDS];
+static int jpNumCmds;
+
+static void jp_cmdWrite(int n, int data) {
+  UINT8 *ram = generic_nvram + jpCmd[n].addr - jpCmd[n].ram;
+  const int value = jpCmd[n].logNew ? data : *ram;
+  *ram = data;
+  if (activecpu_get_previouspc() == jpCmd[n].pc && value && value != 0xff)
+    snd_cmd_log(0, jpCmd[n].base + value);
+}
+static WRITE_HANDLER(jp_cmd0_w) { jp_cmdWrite(0, data); }
+static WRITE_HANDLER(jp_cmd1_w) { jp_cmdWrite(1, data); }
+static WRITE_HANDLER(jp_cmd2_w) { jp_cmdWrite(2, data); }
+
+static void jp_addCmd(int addr, int ram, int pc, int base, int logNew) {
+  static const write8_handler handlers[JP_MAX_CMDS] = { jp_cmd0_w, jp_cmd1_w, jp_cmd2_w };
+  int i;
+  if (jpNumCmds == JP_MAX_CMDS || addr < ram || addr > ram + 0x7ff)
+    return;
+  for (i = 0; i < jpNumCmds; i++)
+    if (jpCmd[i].addr == addr)
+      return;
+  jpCmd[jpNumCmds].addr = addr;
+  jpCmd[jpNumCmds].ram = ram;
+  jpCmd[jpNumCmds].pc = pc;
+  jpCmd[jpNumCmds].logNew = logNew;
+  jpCmd[jpNumCmds].base = base;
+  install_mem_write_handler(JP_CPU, addr, addr, handlers[jpNumCmds++]);
+}
+
+static void jp_findSounds(void) {
+  const UINT8 *rom = memory_region(JP_MEMREG_CPU);
+  int a, k;
+  jpNumCmds = 0;
+  for (a = 0; a < 0x4000 - 40; a++) {
+    const int ram = rom[a+1] | (rom[a+2] << 8);
+    if (rom[a] != 0x3a)
+      continue;
+    /* the pulses: 3A cnt 21 ?? ?? DD 21 05 C0 CB 8E 4E DD 71 00 B7 C8 47 AF 32 cnt */
+    if (rom[a+3] == 0x21 && rom[a+6] == 0xdd && rom[a+7] == 0x21 && rom[a+8] == 0x05 && rom[a+9] == 0xc0 &&
+        rom[a+10] == 0xcb && rom[a+11] == 0x8e && rom[a+12] == 0x4e && rom[a+13] == 0xdd && rom[a+14] == 0x71 &&
+        rom[a+16] == 0xb7 && rom[a+17] == 0xc8 && rom[a+18] == 0x47 && rom[a+19] == 0xaf && rom[a+20] == 0x32 &&
+        rom[a+21] == rom[a+1] && rom[a+22] == rom[a+2])
+      jp_addCmd(ram, 0x4000, a + 20, 0, 0);
+    /* the tones: 3A n B7 C8 F3 21 00 60 FE FF ... AF 2F 32 n C9 */
+    else if (rom[a+3] == 0xb7 && rom[a+4] == 0xc8 && rom[a+5] == 0xf3 && rom[a+6] == 0x21 && rom[a+7] == 0x00 &&
+             rom[a+8] == 0x60 && rom[a+9] == 0xfe && rom[a+10] == 0xff) {
+      for (k = a + 11; k < a + 0x100 && k < 0x4000 - 5; k++)
+        if (rom[k] == 0xaf && rom[k+1] == 0x2f && rom[k+2] == 0x32 && rom[k+3] == rom[a+1] && rom[k+4] == rom[a+2] &&
+            rom[k+5] == 0xc9) {
+          jp_addCmd(ram, 0x4000, k + 2, 0x100, 0);
+          break;
+        }
+    }
+    /* the scripts: 3A n B7 C8 FE FF C8 87 5F 16 00 21 ?? ?? 19 5E 23 56 ED 53 ... 2F 32 n */
+    else if (rom[a+3] == 0xb7 && rom[a+4] == 0xc8 && rom[a+5] == 0xfe && rom[a+6] == 0xff && rom[a+7] == 0xc8 &&
+             rom[a+8] == 0x87 && rom[a+9] == 0x5f && rom[a+10] == 0x16 && rom[a+11] == 0x00 && rom[a+12] == 0x21 &&
+             rom[a+15] == 0x19 && rom[a+16] == 0x5e && rom[a+17] == 0x23 && rom[a+18] == 0x56 && rom[a+19] == 0xed &&
+             rom[a+20] == 0x53) {
+      for (k = a + 23; k < a + 0x30; k++)
+        if (rom[k] == 0x2f && rom[k+1] == 0x32 && rom[k+2] == rom[a+1] && rom[k+3] == rom[a+2]) {
+          jp_addCmd(ram, 0x4000, k + 1, 0x200, 0);
+          break;
+        }
+    }
+    /* Petaco: 3A req B7 20 0D 3E 00 32 ?? ?? 32 ?? ?? CD ?? ?? 18 ED 32 playing */
+    else if (rom[a+3] == 0xb7 && rom[a+4] == 0x20 && rom[a+5] == 0x0d && rom[a+6] == 0x3e && rom[a+7] == 0x00 &&
+             rom[a+8] == 0x32 && rom[a+11] == 0x32 && rom[a+14] == 0xcd && rom[a+17] == 0x18 && rom[a+18] == 0xed &&
+             rom[a+19] == 0x32)
+      jp_addCmd(rom[a+20] | (rom[a+21] << 8), 0x6000, a + 19, 0x100, 1);
+  }
+}
+
 static MACHINE_INIT(JP) {
   memset(&locals, 0, sizeof locals);
+  jp_findSounds();
   HC4094_init(&hc4094jp);
   HC4094_oe_w(0, 1);
   HC4094_oe_w(1, 1);
