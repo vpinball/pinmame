@@ -12,6 +12,7 @@
 #include "cpu/m6502/m6502.h"
 #include "machine/6532riot.h"
 #include "sound/sn76477.h"
+#include "snd_cmd.h"
 
 static struct {
   UINT8 swStrobe;
@@ -42,6 +43,28 @@ static READ_HANDLER(riot_porta_r) {
   return locals.swStrobe | (locals.inhibitNmi << 5) | (sw << 6) | ((coreGlobals.swMatrix[0] & 1) << 7);
 }
 
+/* No sound board or command: the game sets up the SN76477 with RIOT port B (pitch, envelope, VCO and
+   mixer bits), straight from the switch handlers ("LDA #sound; STA $0182"), and the interrupt then
+   keeps the enable bit (bit 4) on while the sound's timer runs, rewriting the port each time.
+   What the game writes is the sound command, without the enable bit; the interrupt's rewrite and
+   the writes of 0 (silence between two notes) are not. The interrupt's store is found by its code. */
+static int spectraIrqStorePc;
+
+static void spectra_findIrqStore(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a;
+  spectraIrqStorePc = -1;
+  /* LDA $0182; LDX t; BEQ; DEC t; CMP #0; BEQ; ORA #$10; BNE; AND #$EF; LDX f; BEQ; LDA #s; STA $0182 */
+  for (a = 0x0400; a < 0x1000 - 28; a++)
+    if (rom[a] == 0xad && rom[a+1] == 0x82 && rom[a+2] == 0x01 && rom[a+3] == 0xa6 && rom[a+5] == 0xf0 &&
+        rom[a+7] == 0xc6 && rom[a+9] == 0xc9 && rom[a+10] == 0x00 && rom[a+13] == 0x09 && rom[a+14] == 0x10 &&
+        rom[a+17] == 0x29 && rom[a+18] == 0xef && rom[a+19] == 0xa6 && rom[a+21] == 0xf0 && rom[a+23] == 0xa9 &&
+        rom[a+25] == 0x8d && rom[a+26] == 0x82 && rom[a+27] == 0x01) {
+      spectraIrqStorePc = a + 25;
+      return;
+    }
+}
+
 static WRITE_HANDLER(riot_portb_w) {
   double vco = 5.5 - (core_getDip(0) >> 4) / 6.0;
   vco -= ((data & 8) ? vco / 2.0 : 0) + ((data & 4) ? vco / 4.0 : 0)+ ((data & 2) ? vco / 8.0 : 0)+ ((data & 1) ? vco / 16.0 : 0);
@@ -51,6 +74,8 @@ static WRITE_HANDLER(riot_portb_w) {
   SN76477_envelope_w(0, data & 0x20 ? 0 : 1); //decay: toggles envelope
   SN76477_vco_w(0, data & 0x40 ? 1 : 0); // "phaser" sound: VCO toggled
   SN76477_mixer_w(0, data & 0x80 ? 2 : 0); // "pulse" sound: pins 25 & 27 changed
+  if (spectraIrqStorePc >= 0 && (data & 0xef) && cpu_getactivecpu() == 0 && activecpu_get_previouspc() != spectraIrqStorePc)
+    snd_cmd_log(0, data & 0xef);
 }
 
 static READ_HANDLER(riot_portb_r) {
@@ -68,6 +93,7 @@ static MACHINE_INIT(SPECTRA) {
   memset(&locals, 0x00, sizeof(locals));
   riot6532_config(0, &riot6532_intf);
   riot6532_set_clock(0, 3579545./4.);
+  spectra_findIrqStore();
 }
 
 static MACHINE_RESET(SPECTRA) {
