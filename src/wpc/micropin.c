@@ -18,6 +18,7 @@
 #include "cpu/i8085/i8085.h"
 #include "cpu/m6800/m6800.h"
 #include "sound/discrete.h"
+#include "snd_cmd.h"
 
 static struct {
   int col;
@@ -191,9 +192,38 @@ static NVRAM_HANDLER(MICROPIN) {
   core_nvram(file, read_or_write, mp_CMOS, 0x200, 0x00);
 }
 
+/* No sound board or command: the 6800 plays its tunes on the tone generator itself (PIA #1), note by
+   note, from a list it walks in its interrupt. The game starts a tune with its number (the program's
+   tunes are listed in a table), and the play routine stores the address of the tune's entry in that
+   table to the note pointer, then the tune's address ("ASLA; ADDA lo; STAA ptr+1; LDAA #0; ADCA hi;
+   STAA ptr; LDX ptr; LDX 0,X; STX ptr"). The tune number is the sound command, logged at the store
+   of the entry's high byte. The routine is found in the program by its code. */
+static struct { int storePc, ptr, table; } mpcmd;
+
+static void mp_findTuneStart(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a;
+  memset(&mpcmd, 0, sizeof(mpcmd));
+  /* 48 BB tl tl 97 p1 86 00 B9 th th 97 p0 DE p0 EE 00 DF p0, with p1 = p0 + 1 and the table's address at th, tl */
+  for (a = 0x6400; a < 0x8000 - 19; a++)
+    if (rom[a] == 0x48 && rom[a+1] == 0xbb && rom[a+4] == 0x97 && rom[a+6] == 0x86 && rom[a+7] == 0x00 &&
+        rom[a+8] == 0xb9 && rom[a+11] == 0x97 && rom[a+12] + 1 == rom[a+5] && rom[a+13] == 0xde &&
+        rom[a+14] == rom[a+12] && rom[a+15] == 0xee && rom[a+16] == 0x00 && rom[a+17] == 0xdf && rom[a+18] == rom[a+12]) {
+      const int lo = (rom[a+2] << 8) | rom[a+3], hi = (rom[a+9] << 8) | rom[a+10];
+      if (hi + 1 != lo || hi < 0x6400 || hi >= 0x8000)
+        return;
+      mpcmd.storePc = a + 11;
+      mpcmd.ptr = rom[a+12];
+      mpcmd.table = (rom[hi] << 8) | rom[lo];
+      return;
+    }
+}
+
 static WRITE_HANDLER(mp_CMOS_w) {
   if (locals.store) {
     mp_CMOS[offset] = data;
+    if (mpcmd.storePc && offset == mpcmd.ptr && activecpu_get_previouspc() == mpcmd.storePc)
+      snd_cmd_log(0, ((((data << 8) | mp_CMOS[offset + 1]) - mpcmd.table) >> 1) + 1);
   } else {
     logerror("no write to %04x: %03x\n", offset, data);
   }
@@ -224,6 +254,7 @@ static MACHINE_INIT(MICROPIN) {
   pia_config(0, PIA_STANDARD_ORDERING, &mp_pia[0]);
   pia_config(1, PIA_STANDARD_ORDERING, &mp_pia[1]);
   pia_reset();
+  mp_findTuneStart();
 }
 
 static MACHINE_RESET(MICROPIN) {
@@ -417,6 +448,39 @@ static WRITE_HANDLER(disp_w) {
   }
 }
 
+/* The 1980 version plays its tunes the same way, with the 8085's ports 9 and $0a. The game queues a
+   tune with "LXI H,tune; CALL queue", and the queue routine stores its address in a small ring buffer
+   ("XCHG; LHLD wr; ...; MOV M,E; INX H; MOV M,D; INX H; SHLD wr") that the interrupt plays from.
+   The address of the tune is the sound command, logged at the store of its high byte. The 8085 core
+   has no previous PC, so the store is the one the PC has just passed. */
+static struct { int afterStorePc, lo, hi; } mp2cmd;
+
+static WRITE_HANDLER(mp2_ram_w) {
+  memory_region(REGION_CPU1)[mp2cmd.lo + offset] = data;
+  if (activecpu_get_pc() == mp2cmd.afterStorePc)
+    snd_cmd_log(0, activecpu_get_reg(I8085_DE));
+}
+
+static void mp2_findQueue(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a;
+  memset(&mp2cmd, 0, sizeof(mp2cmd));
+  /* EB 2A wr wr 01 wr wr 79 32 ?? ?? 95 C2 ?? ?? 21 base base 73 23 72 23 22 wr wr */
+  for (a = 0; a < 0x2000 - 25; a++)
+    if (rom[a] == 0xeb && rom[a+1] == 0x2a && rom[a+4] == 0x01 && rom[a+5] == rom[a+2] && rom[a+6] == rom[a+3] &&
+        rom[a+7] == 0x79 && rom[a+11] == 0x95 && rom[a+12] == 0xc2 && rom[a+15] == 0x21 && rom[a+18] == 0x73 &&
+        rom[a+19] == 0x23 && rom[a+20] == 0x72 && rom[a+21] == 0x23 && rom[a+22] == 0x22 &&
+        rom[a+23] == rom[a+2] && rom[a+24] == rom[a+3]) {
+      mp2cmd.lo = (rom[a+17] << 8) | rom[a+16];
+      mp2cmd.hi = (rom[a+3] << 8) | rom[a+2]; // the buffer ends at its write pointer
+      if (mp2cmd.lo < 0x2000 || mp2cmd.hi >= 0x23c0 || mp2cmd.hi <= mp2cmd.lo)
+        return;
+      mp2cmd.afterStorePc = a + 21;
+      install_mem_write_handler(0, mp2cmd.lo, mp2cmd.hi - 1, mp2_ram_w);
+      return;
+    }
+}
+
 static MEMORY_WRITE_START(mp2_writemem)
   { 0x0000, 0x1fff, mxxxx_w },
   { 0x23c0, 0x23df, disp_w },
@@ -544,6 +608,7 @@ PORT_END
 
 static MACHINE_INIT(MICROPIN2) {
   locals.sndTimer = timer_alloc(control_sound);
+  mp2_findQueue();
 }
 
 static MACHINE_STOP(MICROPIN2) {
