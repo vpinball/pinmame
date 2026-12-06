@@ -30,7 +30,7 @@ Then press '9' to end the test menu.
 Now one can insert coins and start the game.
 
 Remember to close the Outhole.
-For cosflnsm and gamesnsm its Nr. 75 (X-F via keyboard).
+For cosflnsm and gamesnsm its Nr. 76 (75 is the left flipper).
 For firebird its in addition Nr. 25 (R-A), 2-Baller.
 */
 
