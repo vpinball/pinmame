@@ -907,8 +907,17 @@ void time_fence_post()
 
 int time_fence_wait(double secs)
 {
+#if defined(LIBPINMAME)
+	// libpinmame runs no COM and no message pump on the emulation thread, so the wait must not be message-aware:
+	// MsgWaitForMultipleObjects with QS_ALLINPUT returns immediately and forever once any input/event message has
+	// landed in this thread's never-pumped queue (the queue is created by the first wait itself), turning the
+	// fence park into a ~700k iterations/s hot spin burning a full core. A plain object wait only wakes for the
+	// semaphore or the timeout.
+	return time_fence_is_supported() && (WaitForSingleObject(time_fence_semaphore, max((int)ceil(secs * 1000.), 1)) == WAIT_OBJECT_0);
+#else
 	// Wait for the time fence semaphore (returns WAIT_OBJECT_0) or a Windows message (returns WAIT_OBJECT_0+1)
 	return time_fence_is_supported() && (MsgWaitForMultipleObjects(1, &time_fence_semaphore, FALSE, /*INFINITE*/ max((int)ceil(secs * 1000.), 1), QS_ALLINPUT) == WAIT_OBJECT_0);
+#endif
 }
 
 void time_fence_exit()
