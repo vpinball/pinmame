@@ -6,6 +6,7 @@
 #include "cpu/i8051/i8051.h"
 #include "machine/i8256.h"
 #include "machine/i8155.h"
+#include "snd_cmd.h"
 
 
 /* Phase 0 tracing: set to 1 to log every I/O access with its decoded meaning. */
@@ -659,6 +660,48 @@ static UINT8 cirsa_p2_in(void) {
   return v;
 }
 
+/*-- Sound commands for AltSound ------------------------------------------
+/  The link carries packets, read by the 8051's serial ISR (0x0470) and its
+/  main loop (0x00A9): a header byte (B5, or B6), a length byte n, then n
+/  bytes, the last two of which are a 16-bit checksum (low byte first) of the
+/  header, the length and the data.  The 8051 answers B0 if the checksum is
+/  right (A0 if not) and then takes the data bytes one by one: below A0 a
+/  byte is a sound number, which it queues for its player (0x022F); A0 and up
+/  are requests to the board itself (A6 = send your status, which the main
+/  board sends about every 40 ms with nothing else in the packet; A2-A4 are
+/  volume settings).
+/  So the sound commands are the data bytes below A0 of the packets with a
+/  valid checksum, decoded here as the 8051 decodes them.  They are taken on
+/  the main board's side, so they are logged whether the 8051 runs or not.
+/----------------------------------------------------------------------*/
+static struct {
+  int   pos;          /* bytes of the current packet received so far, 0 = waiting for a header */
+  UINT8 pkt[2 + 255]; /* header, length, data and checksum */
+} cirsaCmd;
+
+static void cirsa_logCmd(UINT8 data) {
+  int len, i;
+  UINT16 sum = 0;
+  if (cirsaCmd.pos == 0 && data != 0xb5 && data != 0xb6)
+    return;
+  cirsaCmd.pkt[cirsaCmd.pos++] = data;
+  if (cirsaCmd.pos < 2)
+    return;
+  len = cirsaCmd.pkt[1];
+  if (cirsaCmd.pos < 2 + len)
+    return;
+  cirsaCmd.pos = 0;
+  if (len < 2)
+    return;
+  for (i = 0; i < len; i++)
+    sum += cirsaCmd.pkt[i];
+  if (sum != (cirsaCmd.pkt[len] | (cirsaCmd.pkt[len + 1] << 8)))
+    return;
+  for (i = 2; i < len; i++)
+    if (cirsaCmd.pkt[i] < 0xa0)
+      snd_cmd_log(0, cirsaCmd.pkt[i]);
+}
+
 /*-- The MUART <-> 8051 serial link (plate 5, J23) -----------------------
 /  Byte level, not bit level: the 8256's TxD callback hands us a byte, the
 /  8051's RxD callback collects it, and anything the 8051 transmits goes back
@@ -676,6 +719,7 @@ static UINT8 cirsa_p2_in(void) {
 /----------------------------------------------------------------------*/
 static void cirsa_txd_out(UINT8 data) {
   locals.sndToSnd = data;
+  cirsa_logCmd(data);
   cpu_set_irq_line(1, I8051_RX_LINE, ASSERT_LINE);
 }
 
@@ -1070,6 +1114,7 @@ static void sweep_frame(void) {
 
 static MACHINE_INIT(CIRSA) {
   memset(&locals, 0, sizeof(locals));
+  memset(&cirsaCmd, 0, sizeof(cirsaCmd));
 
   /* A cabinet button physically held at power-on is already down when the ROM
      first reads MUART port 2, a few hundred instructions into the boot -- that
