@@ -328,6 +328,7 @@ void uOverSleep(const UINT64 u)
 // emulation far better than the 16.6ms frame chunking the sub-frame pacing replaces.
 // The fallback for older Windows versions skips sleeping completely if u < 4000 (=4ms), otherwise undersleeps
 // by -3000 to -2000 (=-3 to -2ms).
+// NOTE: so despite its name, this only undersleeps on that fallback, and can oversleep a bit on Windows 10 and later
 void uUnderSleep(const UINT64 u)
 {
 	if (sTimerInit == 0)
