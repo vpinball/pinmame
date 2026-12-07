@@ -265,6 +265,9 @@ ma_bool32 altsound_read_loop_points(const char* pFilePath, ma_uint64* pLoopBeg, 
         }
         sampleRate = wav.sampleRate;
         total = wav.totalPCMFrameCount;
+        // some tools write the end point exclusive (= the frame count for a loop up to the end of the file)
+        if (found && end == total + 1)
+            end = total;
         ma_dr_wav_uninit(&wav);
     }
     else if ((pFlac = ma_dr_flac_open_file_with_metadata(pFilePath, altsound_flac_meta_callback, &tags, NULL)) != NULL) {

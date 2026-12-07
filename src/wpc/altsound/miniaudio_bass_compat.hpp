@@ -75,3 +75,4 @@ bool MiniAudio_ChannelPause(unsigned int hstream);
 bool MiniAudio_ChannelStop(unsigned int hstream);
 unsigned int MiniAudio_ChannelIsActive(unsigned int hstream);
 bool MiniAudio_StreamFree(unsigned int hstream);
+void MiniAudio_ClearLoopPointCache(); // forget the loop points looked up so far (sample files may have changed)

@@ -323,6 +323,8 @@ BOOL alt_sound_init(CmdData* cmds_out)
 	g_sampleRate = 44100; //!! get sample rate from VPM?
 	g_channels = 2;
 
+	MiniAudio_ClearLoopPointCache(); // a new session may come with changed sample files
+
 	g_engine = new ma_engine();
 	const ma_result ma_res = altsound_ma_engine_init_device(g_channels, g_sampleRate,
 		AltsoundEngineProcess, nullptr, g_engine);

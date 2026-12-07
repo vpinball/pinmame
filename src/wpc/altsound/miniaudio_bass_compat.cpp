@@ -37,6 +37,36 @@ int g_last_ma_err = 0;
 std::vector<EndedStream> g_endedStreams;
 std::mutex g_endedMutex;
 
+// Loop points per sample file: reading them opens and parses the file a second time next to its decoder, so
+// that is done once per file and session (see MiniAudio_ClearLoopPointCache()), not at every stream start
+struct LoopPoints {
+	bool valid;
+	ma_uint64 beg, end;
+};
+static std::unordered_map<std::string, LoopPoints> g_loopPointCache;
+static std::mutex g_loopPointCacheMutex;
+
+static bool MiniAudio_GetLoopPoints(const std::string& file, ma_uint64& beg, ma_uint64& end)
+{
+	std::lock_guard<std::mutex> lock(g_loopPointCacheMutex);
+	auto it = g_loopPointCache.find(file);
+	if (it == g_loopPointCache.end()) {
+		LoopPoints lp = { false, 0, 0 };
+		ma_uint32 file_rate;
+		lp.valid = altsound_read_loop_points(file.c_str(), &lp.beg, &lp.end, &file_rate) != MA_FALSE;
+		it = g_loopPointCache.emplace(file, lp).first;
+	}
+	beg = it->second.beg;
+	end = it->second.end;
+	return it->second.valid;
+}
+
+void MiniAudio_ClearLoopPointCache()
+{
+	std::lock_guard<std::mutex> lock(g_loopPointCacheMutex);
+	g_loopPointCache.clear();
+}
+
 // Fired by miniAudio (audio thread) the moment a non-looping sound reaches its
 // end. We only mark the stream and queue its SYNCPROC here; the actual firing
 // (which frees the sound) happens later from the engine's onProcess, as the
@@ -74,8 +104,7 @@ unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsig
 	// at every pass) and starts its resampler again at the loop start, which
 	// leaves a click at each joint
 	ma_uint64 loop_beg = 0, loop_end = 0;
-	ma_uint32 file_rate = 0;
-	const bool has_loop = loop && use_loop_points && altsound_read_loop_points(file.c_str(), &loop_beg, &loop_end, &file_rate);
+	const bool has_loop = loop && use_loop_points && MiniAudio_GetLoopPoints(file, loop_beg, loop_end);
 
 	ma_decoder_config config = altsound_ma_decoder_config_init(ma_format_f32, g_channels, has_loop ? 0 : g_sampleRate);
 	ma_decoder* decoder = new ma_decoder();
