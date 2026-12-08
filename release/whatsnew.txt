@@ -141,22 +141,35 @@ Fixed sound problems if a OKI6295 game is used after a OKI6376 game (e.g. GTS3 a
 Added manual sound commands (sound commander) for the Bally Cheap Squeak and Turbo Cheap Squeak and Nuova Bell -51N sound boards
 Sound commander's commands are now also passed to libPinMAME's sound command callback
 Added or fixed the sound command logging and altsound handling for the following machines/generations:
+ Allied Leisure (chimes)
  Atari Gen1/2
  Bally MPU-17/MPU-35: it now filters only the commands the game sends to the -32/-50, -51, -56, Squawk & Talk and Cheap Squeak boards, and to Nuova Bell's -51N, -61N and own sound boards
  Bally 6803: one byte per command (the one the sound strobe goes out with), not every write of port 1
  Bally Video Pins
  Capcom
+ Game Plan Model 110 (chimes)
  Game Plan MSU-3
+ Gottlieb Strikes N' Spares (OKI phrases)
+ Gottlieb System 1 without sound board (chimes/tones)
  Hankin
  Early Inder
+ Juegos Populares
+ Micropin (Pentacup)
  Mr. Game
+ NSM
+ Peyper Lancelot
  Pinball 2000
  Playmatic Sound-3 (Cerberus)
  Playmatic Zira
  Romstar's Goofy Hoops
+ Rotation VIII
+ Slalom (Slalom Code 0.3, Bloody Roller)
+ Spectra IV
  Spinball / Inder
+ Stargame (Space Ship, White Force)
  Stern SB-300
  Tecnoplay Scramble
+ Video Dens
  Whirlwind: the bytes that drive the solenoid overlay board are no longer also logged as sound commands
  Zaccaria 1311
 Slightly improved Williams System 3-7, 9/11 and WPC89 sound boards output (some loud sounds did clip (e.g. Addams Family))

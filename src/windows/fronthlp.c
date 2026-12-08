@@ -425,9 +425,16 @@ int CLIB_DECL compare_names(const void *elem1, const void *elem2)
 	struct GameDriver *drv1 = *(struct GameDriver **)elem1;
 	struct GameDriver *drv2 = *(struct GameDriver **)elem2;
 	char name1[200],name2[200];
+	int res;
 	namecopy(name1,drv1->description);
 	namecopy(name2,drv2->description);
-	return strcmp(name1,name2);
+	res = strcmp(name1,name2);
+	// namecopy() drops the version and qsort isn't stable: break ties on the full description, then the set name
+	if (res == 0)
+		res = strcmp(drv1->description, drv2->description);
+	if (res == 0)
+		res = strcmp(drv1->name, drv2->name);
+	return res;
 }
 
 
