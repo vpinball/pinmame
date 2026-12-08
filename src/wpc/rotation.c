@@ -60,8 +60,8 @@ static NVRAM_HANDLER(MIDWAY) {
    small sound script interpreter, and the game starts a sound by calling its start routine with
    HL = the address of the script ("LD (mask),A; LD (stack),IX; CALL stop; JR
    run"). The interpreter then steps through the script by itself. The address of the script is
-   the sound command. The start routine is found in the program by its code, and its first
-   instruction, the store of the channel mask, is the one that counts. */
+   the sound command. The start routine is found in the program by its code. Its first
+   instruction stores the channel mask, so only that RAM byte is trapped */
 static struct { int storePc, maskAddr; } rotcmd;
 
 static void rot_findStart(void) {
@@ -80,15 +80,17 @@ static void rot_findStart(void) {
     }
 }
 
-static WRITE_HANDLER(MIDWAY_RAM_w) {
-  memory_region(REGION_CPU1)[0xc000 + offset] = data;
-  if (rotcmd.storePc && (0xc000 + offset) == rotcmd.maskAddr && activecpu_get_previouspc() == rotcmd.storePc)
+static WRITE_HANDLER(rot_mask_w) {
+  memory_region(REGION_CPU1)[rotcmd.maskAddr] = data;
+  if (activecpu_get_previouspc() == rotcmd.storePc)
     snd_cmd_log(0, activecpu_get_reg(Z80_HL));
 }
 
 static MACHINE_INIT(MIDWAY) {
   memset(&locals, 0, sizeof locals);
   rot_findStart();
+  if (rotcmd.maskAddr)
+    install_mem_write_handler(0, rotcmd.maskAddr, rotcmd.maskAddr, rot_mask_w);
 }
 
 static INTERRUPT_GEN(MIDWAY_nmihi) {
@@ -222,7 +224,7 @@ static MEMORY_READ_START(MIDWAY_readmem)
 MEMORY_END
 
 static MEMORY_WRITE_START(MIDWAY_writemem)
-  {0xc000,0xc0ff, MIDWAY_RAM_w},	/* RAM */
+  {0xc000,0xc0ff, MWA_RAM},	/* RAM */
   {0xe000,0xe01f, MIDWAY_CMOS_w, &MIDWAY_CMOS},	/* NVRAM */
 MEMORY_END
 

@@ -235,7 +235,7 @@ static WRITE_HANDLER(we600) {
 
 static WRITE_HANDLER(w7f80) {
   coreGlobals.tmpLampMatrix[8] = (coreGlobals.tmpLampMatrix[8] & 0xfe) | data;
-  coreGlobals.lampMatrix[8] = coreGlobals.tmpLampMatrix[8];
+  coreGlobals.lampMatrix[8]    =  coreGlobals.tmpLampMatrix[8];
 }
 
 static WRITE_HANDLER(w7fc0) {
@@ -249,9 +249,9 @@ static MEMORY_READ_START(readmem)
 MEMORY_END
 
 static MEMORY_WRITE_START(writemem)
-  { 0xe600, 0xe601, we600 }, // reports test error "br failed" if this RAM address is always writable!
+  { 0xe600, 0xe601, we600 },	// reports test error "br failed" if this RAM address is always writable!
   { 0xe000, 0xe7ff, MWA_RAM, &generic_nvram, &generic_nvram_size},
-  { 0xe800, 0xefff, MWA_RAM }, // not needed / equipped on most games, can't hurt to have it
+  { 0xe800, 0xefff, MWA_RAM },	// not needed / equipped on most games, can't hurt to have it
   { 0xffec, 0xffec, ay8912_0_ctrl_w },
   { 0xffed, 0xffed, ay8912_0_data_w },
   { 0xffee, 0xffee, ay8912_1_ctrl_w },
@@ -259,7 +259,7 @@ static MEMORY_WRITE_START(writemem)
 MEMORY_END
 
 static PORT_WRITE_START( writeport )
-  { 0x0f70, 0x0f7f, MWA_NOP },  // internal registers
+  { 0x0f70, 0x0f7f, MWA_NOP },	// internal registers
   { 0x7f80, 0x7f80, w7f80 },	// ???
   { 0x7fb0, 0x7fbf, cru_w },
   { 0x7fc0, 0x7fc0, w7fc0 },	// ???
@@ -284,11 +284,10 @@ PORT_END
    with the sound that is playing (a lower address wins).  The player takes the request
    ("MOV @req(R6),R4; JEQ; MOV @req(R6),@cur(R6); CLR @req(R6)") and plays it; it also stores
    to the request word itself, to chain scripts, but never from the game's routine.  So the
-   sound command is the script address that the game's store writes.  The addresses are wider
-   than 8 bits, so packs need new_sound_commands = 1.
+   sound command is the script address that the game's store writes (wider than 8 bits, see
+   snd_cmd_log() for how AltSound takes it).
    The request word and the game's store are read from the program, where both have this shape.
-   The TMS9995 core has no previous PC: during the store, the PC is already past the store's
-   two words. */
+   The TMS9995 core has no previous PC: during the store, the PC is already past the store's two words */
 static struct {
   int req;  // address of the request word of the first chip, 0 = not found
   int pc;   // the game's store, plus 4
