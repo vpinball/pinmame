@@ -23,6 +23,7 @@
 #include "cpu/z80/z80.h"
 #include "core.h"
 #include "sound/astrocde.h"
+#include "snd_cmd.h"
 
 #define MIDWAY_VBLANKFREQ   60 /* VBLANK frequency in HZ */
 #define MIDWAY_NMIFREQ    1350 /* NMI frequency in HZ - at this rate, bumpers seems OK. */
@@ -55,8 +56,39 @@ static NVRAM_HANDLER(MIDWAY) {
   core_nvram(file, read_or_write, MIDWAY_CMOS, 256, 0x00);
 }
 
+/* There is no sound command: the Z80 writes the Astrocade sound chip itself. The program has a
+   small sound script interpreter, and the game starts a sound by calling its start routine with
+   HL = the address of the script ("LD (mask),A; LD (stack),IX; CALL stop; JR
+   run"). The interpreter then steps through the script by itself. The address of the script is
+   the sound command. The start routine is found in the program by its code, and its first
+   instruction, the store of the channel mask, is the one that counts. */
+static struct { int storePc, maskAddr; } rotcmd;
+
+static void rot_findStart(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a;
+  memset(&rotcmd, 0, sizeof(rotcmd));
+  /* 32 mm C0 DD 22 ss C0 CD xx xx 18 03 2A pp C0 DD 2A ss C0 7E 23 B7 FA */
+  for (a = 0; a < 0x1800 - 24; a++)
+    if (rom[a] == 0x32 && rom[a+2] == 0xc0 && rom[a+3] == 0xdd && rom[a+4] == 0x22 && rom[a+6] == 0xc0 &&
+        rom[a+7] == 0xcd && rom[a+10] == 0x18 && rom[a+11] == 0x03 && rom[a+12] == 0x2a && rom[a+14] == 0xc0 &&
+        rom[a+15] == 0xdd && rom[a+16] == 0x2a && rom[a+17] == rom[a+5] && rom[a+19] == 0x7e &&
+        rom[a+20] == 0x23 && rom[a+21] == 0xb7 && rom[a+22] == 0xfa) {
+      rotcmd.storePc = a;
+      rotcmd.maskAddr = 0xc000 | rom[a+1];
+      return;
+    }
+}
+
+static WRITE_HANDLER(MIDWAY_RAM_w) {
+  memory_region(REGION_CPU1)[0xc000 + offset] = data;
+  if (rotcmd.storePc && (0xc000 + offset) == rotcmd.maskAddr && activecpu_get_previouspc() == rotcmd.storePc)
+    snd_cmd_log(0, activecpu_get_reg(Z80_HL));
+}
+
 static MACHINE_INIT(MIDWAY) {
   memset(&locals, 0, sizeof locals);
+  rot_findStart();
 }
 
 static INTERRUPT_GEN(MIDWAY_nmihi) {
@@ -190,7 +222,7 @@ static MEMORY_READ_START(MIDWAY_readmem)
 MEMORY_END
 
 static MEMORY_WRITE_START(MIDWAY_writemem)
-  {0xc000,0xc0ff, MWA_RAM},	/* RAM */
+  {0xc000,0xc0ff, MIDWAY_RAM_w},	/* RAM */
   {0xe000,0xe01f, MIDWAY_CMOS_w, &MIDWAY_CMOS},	/* NVRAM */
 MEMORY_END
 
