@@ -17,6 +17,7 @@
 #include "sound/262intf.h"
 #include "core.h"
 #include "sndbrd.h"
+#include "snd_cmd.h"
 
 #define LANCELOT_IRQFREQ    1059 /* IRQ frequency */
 #define LANCELOT_CPUFREQ 5000000 /* CPU clock frequency */
@@ -100,6 +101,8 @@ static void timer_callback(int n) {
 
 static WRITE_HANDLER(snd_w) {
   if (!data || data == 0x80) return;
+  // The byte is the command for the sound board's microcontroller, as a sound board would take it
+  snd_cmd_log(0, data);
   if (data > 0x80 && data < 0x90) { // music, probably won't play at all without the microcontroller's ROM
     locals.musicStart = (UINT16)memory_region(REGION_USER2)[data - 0x80] | ((UINT16)memory_region(REGION_USER2)[1 + data - 0x80] << 8);
     locals.musicStop = (UINT16)memory_region(REGION_USER2)[4 + data - 0x80] | ((UINT16)memory_region(REGION_USER2)[5 + data - 0x80] << 8);
