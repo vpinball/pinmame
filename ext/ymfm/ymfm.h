@@ -351,7 +351,8 @@ public:
 			FILE *out = fopen(name, "wb");
 
 			// make the wav file header
-			// original ymfm: MAME writes the header (and the samples on big endian hosts) endian safe, with put_u16/put_u32
+			// original ymfm: MAME writes it endian safe (put_u16/put_u32), but its big endian check is
+			// also true on MSVC (no __BYTE_ORDER__/__LITTLE_ENDIAN__), where it would byte swap the samples
 			uint8_t header[44];
 			memcpy(&header[0], "RIFF", 4);
 			*(uint32_t *)&header[4] = m_buffer.size() * 2 + 44 - 8;
