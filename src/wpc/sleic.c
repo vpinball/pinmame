@@ -26,6 +26,7 @@
 #include "sound/adpcm.h"
 #include "sound/3812intf.h"
 #include "sleic.h"
+#include "snd_cmd.h"
 #include <stdlib.h>
 
 //#define DEBUG_SLEIC // enable for environment var support (see getenv's), etc
@@ -774,6 +775,7 @@ static void sleic_oki_strobe(UINT8 pcs0) {
     OKIM6376_data_0_w(0, 0x18);                   /* no phrase pending: bits 3,4 = stop voices 0,1 */
     return;
   }
+  snd_cmd_log(0, phrase);                         /* see sleic_findSongStarts           */
   OKIM6376_data_0_w(0, (UINT8)(0x08 << voice));   /* abort this channel first           */
   OKIM6376_data_0_w(0, (UINT8)(0x80 | phrase));   /* phrase number on D0-D6             */
   OKIM6376_data_0_w(0, (UINT8)(0x10 << voice));   /* start it on the 2CH-selected voice */
@@ -1252,6 +1254,7 @@ static void iomoon_oki_strobe(void) {
     OKIM6376_data_0_w(0, 0x18); /* no command pending -> bits 3,4 = stop voices 0,1 */
     return;
   }
+  snd_cmd_log(0, phrase);       /* see sleic_findSongStarts */
   OKIM6376_data_0_w(0, (UINT8)(0x08 << voice)); /* abort this channel first (see above) */
   OKIM6376_data_0_w(0, (UINT8)(0x80 | phrase)); /* phrase number on D0-D6               */
   OKIM6376_data_0_w(0, (UINT8)(0x10 << voice)); /* start it on the CH2-selected voice   */
@@ -1979,8 +1982,109 @@ static void sleic_init_locals(void) {
   memset(&sleic_io, 0, sizeof sleic_io);
 }
 
+/*----------------------------------------------------------------------------------
+/  Sound commands for AltSound.  There is no sound board: the 80188 that runs the game
+/  also drives the OKI and the YM3812 itself, so nothing ever went through snd_cmd_log.
+/  What the game asks for is two things:
+/
+/   - an OKI phrase.  The game's sound call hands the phrase number to the trigger
+/     routines, which latch it and pulse /ST (sleic_oki_strobe, iomoon_oki_strobe), so
+/     the phrase at the strobe is the command: 0x01-0x7F.  Phrase 0 is the stop-all,
+/     not a sound, and is not logged.
+/   - a song for the YM3812.  The FM music is a stream of (register, value) pairs that
+/     a sequencer in the timer interrupt plays from a pointer in RAM.  The game starts a
+/     song by storing the song's address in that pointer, clearing the delay word and
+/     setting the "playing" byte to 0xFF.  The sequencer itself only advances the
+/     pointer, and clears the byte at the end of the song.  So the 0xFF store done by a
+/     song start routine is the command: 0x80 + the song number.
+/
+/  The song start routines are found in the program by their shape:
+/   Bike Race, Io Moon: one routine for all songs, the song number indexes a table of
+/     song addresses in the code segment ("MOV SI,AX; PUSH DS; MOV AX,ds; MOV DS,AX;
+/     MOV [flag],0; SHL SI,1; ADD SI,table; MOV AX,CS:[SI]; MOV [ptr],AX;
+/     MOV [delay],0; MOV [flag],FF"), so the number is found back from the table;
+/   Sleic Pin-Ball: one routine per song ("MOV AX,0; MOV [delay],AX; MOV AX,song;
+/     MOV [ptr],AX; MOV AL,FF; MOV [flag],AL; RET"), numbered in program order.
+/---------------------------------------------------------------------------------*/
+#define SLEIC_MAX_SONGSTARTS 32
+static struct {
+  int    flag;                         /* physical address of the "playing" byte, 0 = none */
+  int    numStarts;
+  UINT32 pc[SLEIC_MAX_SONGSTARTS];     /* the 0xFF store of each start routine...           */
+  UINT32 ptr[SLEIC_MAX_SONGSTARTS];    /* ...the song pointer it has just stored...         */
+  UINT32 table[SLEIC_MAX_SONGSTARTS];  /* ...and the song table, 0 if the routine has one song */
+  int    id[SLEIC_MAX_SONGSTARTS];     /* song number of a one song routine                 */
+} sleicSongs;
+
+static WRITE_HANDLER(sleic_songflag_w) {
+  UINT8 *mem = memory_region(SLEIC_MEMREG_CPU);
+  const UINT32 pc = activecpu_get_previouspc();
+  int i, n;
+  mem[sleicSongs.flag] = data;
+  if (data != 0xff)
+    return;
+  for (i = 0; i < sleicSongs.numStarts; i++)
+    if (sleicSongs.pc[i] == pc) {
+      if (!sleicSongs.table[i]) {
+        snd_cmd_log(0, 0x80 + sleicSongs.id[i]);
+        return;
+      }
+      for (n = 0; n < 0x80; n++)
+        if (mem[sleicSongs.table[i] + 2*n] + (mem[sleicSongs.table[i] + 2*n + 1] << 8) ==
+            mem[sleicSongs.ptr[i]] + (mem[sleicSongs.ptr[i] + 1] << 8)) {
+          snd_cmd_log(0, 0x80 + n);
+          return;
+        }
+      return;
+    }
+}
+
+static void sleic_findSongStarts(void) {
+  const UINT8 *rom = memory_region(SLEIC_MEMREG_CPU);
+  UINT32 a;
+  int n = 0;
+  memset(&sleicSongs, 0, sizeof(sleicSongs));
+  for (a = 0x80000; a < 0x100000 - 40; a++) {
+    const UINT8 *c = rom + a;
+    UINT32 flag = 0, at = 0, ptr = 0, table = 0;
+    /* 8B F0 1E B8 ds ds 8E D8 C6 06 f f 00 D1 E6 81 C6 t t 2E 8B 04 A3 p p C7 06 d d 00 00 C6 06 f f FF */
+    if (c[0] == 0x8b && c[1] == 0xf0 && c[2] == 0x1e && c[3] == 0xb8 && c[6] == 0x8e && c[7] == 0xd8 &&
+        c[8] == 0xc6 && c[9] == 0x06 && c[12] == 0x00 && c[13] == 0xd1 && c[14] == 0xe6 && c[15] == 0x81 &&
+        c[16] == 0xc6 && c[19] == 0x2e && c[20] == 0x8b && c[21] == 0x04 && c[22] == 0xa3 && c[25] == 0xc7 &&
+        c[26] == 0x06 && c[29] == 0x00 && c[30] == 0x00 && c[31] == 0xc6 && c[32] == 0x06 &&
+        c[33] == c[10] && c[34] == c[11] && c[35] == 0xff) {
+      const UINT32 ds = (c[4] | (c[5] << 8)) << 4;
+      flag = ds + (c[10] | (c[11] << 8));
+      ptr = ds + (c[23] | (c[24] << 8));
+      table = (a & 0xf0000) + (c[17] | (c[18] << 8)); /* CS: the routine's own 64K segment */
+      at = a + 31;
+    }
+    /* B8 00 00 A3 d d B8 s s A3 p p B0 FF A2 f f C3 (DS = 0) */
+    else if (c[0] == 0xb8 && c[1] == 0x00 && c[2] == 0x00 && c[3] == 0xa3 && c[6] == 0xb8 && c[9] == 0xa3 &&
+             c[12] == 0xb0 && c[13] == 0xff && c[14] == 0xa2 && c[17] == 0xc3) {
+      flag = c[15] | (c[16] << 8);
+      ptr = c[10] | (c[11] << 8);
+      at = a + 14;
+    }
+    if (!at)
+      continue;
+    if ((sleicSongs.flag && sleicSongs.flag != (int)flag) || sleicSongs.numStarts == SLEIC_MAX_SONGSTARTS) {
+      memset(&sleicSongs, 0, sizeof(sleicSongs)); /* not one sequencer, don't guess */
+      return;
+    }
+    sleicSongs.flag = flag;
+    sleicSongs.pc[sleicSongs.numStarts] = at;
+    sleicSongs.ptr[sleicSongs.numStarts] = ptr;
+    sleicSongs.table[sleicSongs.numStarts] = table;
+    sleicSongs.id[sleicSongs.numStarts++] = table ? 0 : n++;
+  }
+  if (sleicSongs.flag)
+    install_mem_write_handler(SLEIC_MAIN_CPU, sleicSongs.flag, sleicSongs.flag, sleic_songflag_w);
+}
+
 static MACHINE_INIT(SLEIC) {
   sleic_init_locals();
+  sleic_findSongStarts();
   core_dmd_pwm_init(core_gameData->lcdLayout, CORE_DMD_PWM_PREINTEGRATED_LINEAR_4, CORE_DMD_PWM_PREINTEGRATED_LINEAR_4, 0);
   /* Ball trough / ball-detect optos live on matrix COL4 (swMatrix[5]). The Z80 cmd-0xD5
    * ball-status query strobes COL4 (out 0x82 = 0x10), reads it into 0xC0DB and replies over
@@ -2012,6 +2116,7 @@ static void sleic1_ball_reset(void);
  * called once, here, and not through machine_init_SLEIC */
 static MACHINE_INIT(SLEIC1) {
   sleic_init_locals();
+  sleic_findSongStarts();
   core_dmd_pwm_init(core_gameData->lcdLayout, CORE_DMD_PWM_FILTER_WPC_PH, CORE_DMD_PWM_COMBINER_SUM_2_1, 0);
   /* sleic_init_locals has already zeroed locals, spBall included, so this call covers a
    * "Balls" change at runtime rather than machine init.  MACHINE_INIT(SLEIC2) calls
