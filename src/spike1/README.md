@@ -127,7 +127,7 @@ the time is emulated, in steps of `--slice`, and 0 ms toggles it and back at onc
 can read it), `--led <name>` prints that LED channel's level as it changes, `--reads <file>` writes
 the time and board of every switch read (GetInputState) to a file,
 `--outputs` prints coil changes and each coil's reflex as the game arms and disarms it as they happen and the lit LEDs at the end, `--wav <file>` records
-the sound, `--insert <s>` saves
+the sound, `--sound-calls` prints the sound calls the game takes (see Sound calls below), `--insert <s>` saves
 the LCD insert every s seconds as a PPM file in the state directory (`--rgb <s>` the same for the
 RGB matrix, which needs `--display-link rgbdotmatrix-0_1_1.hex` as the PinMAME set gives it), `--node-dump <file>`
 writes every node-bus frame (except switch and status reads) to a file, `--peek <address>:<bytes>`
@@ -552,6 +552,23 @@ model takes it for a program with `node_query_t()` and `nodemap_init()` (`elg_*`
   stream asked for - each a gap of silence, heard as crackle - so the samples pass through a FIFO
   that plays once 1/30 s is waiting (`SPIKE1_LOG`, in a `SPIKE1_DEBUG` build, reports how often the
   machine was late and whether the FIFO ran dry).
+- **Sound calls** (AltSound): the game starts every sound with a call, the 16-bit id of an entry
+  of its `sound_effect_table_data`, through its static `sound_effect_request()`, which returns
+  non-zero when it takes the call and 0 when it refuses it (a sound of higher priority holds the
+  tracks the call needs). The subsystem replaces the function's first instruction, its push, by a
+  SWI, runs the push from the helper page and sends the function's return to a second SWI, which
+  keeps the call when the game took it; the game's `sys_sound_quiet_track()` (and so
+  `sys_sound_quiet_all_tracks()`) and `sys_sound_effect_kill()`, which stop sounds without a call,
+  come out as the game's own calls that do the same, `se_quiet_track_0` to `_7` (ids 3 to 10 in
+  every title checked), once for each track that had a sound (track 0 is the music's). Nothing per
+  instruction: the functions are found by their symbols, so Heavy Metal and the ELG titles report
+  no calls. The driver passes each call to `snd_cmd_log()` at the next I/O exchange, so AltSound
+  gets the game's call ids, as a SPIKE 1 pack is keyed (libaltsound and PinMAME's AltSound stop the
+  music on call 3). Checked on Ghostbusters Pro, in the harness and through libpinmame's
+  `OnSoundCommand`: the coin, start, playfield, tilt and quiet calls of a scripted game, each with
+  the name the program gives it. The quiet and kill functions read the game's eight script slots
+  (`sound_scripts`), laid out the same in Ghostbusters, Game of Thrones, KISS and Whoa Nellie; with
+  slots of another size only the calls are reported.
 - **NVRAM**: the subsystem's block (see `spike1_linux::nvram()`) as `nvram/<set>.nv`, taken in
   `MACHINE_STOP` because PinMAME saves after the machine is gone. A game keeps its settings, audits
   and high scores in memory and commits them to its NVRAM files only when it sees the power fail
