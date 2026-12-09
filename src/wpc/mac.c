@@ -8,6 +8,7 @@
 #include "core.h"
 #include "sim.h"
 #include "cpu/z80/z80.h"
+#include "snd_cmd.h"
 
 //#define VERBOSE_OUTPUT
 
@@ -34,6 +35,72 @@ static INTERRUPT_GEN(mac_vblank) {
 static void mac_nmi(int data) {
   if (!(coreGlobals.swMatrix[0] & 0x40))
     cpu_set_nmi_line(0, PULSE_LINE);
+}
+
+/* Sound commands for AltSound.  There is no sound board: the Z80 plays its sounds on the AY
+   tone channels itself, from scripts of (register, value) pairs that a player in the main
+   loop walks through.  MAC's Galaxy, MAC Jungle and the CICPlay games share one player, and
+   the game asks it for a sound in two ways, both by the address of the sound's script:
+   - a sound for a switch: "LD HL,table; LD A,(IX+0); SLA A; LD C,A; LD B,0; ADD HL,BC;
+     LD E,(HL); INC HL; LD D,(HL); LD (one),DE", the player takes it from there and
+     resets the variable to FFFF;
+   - any other sound or tune: a routine that stores the address in a first request
+     variable if it is free (FFFF) and in a second one, waiting behind it, if not:
+     "LD A,(first+1); INC A (or CP FF); JR NZ; LD (first),HL; RET; LD A,(second+1); ...;
+     LD (second),HL; RET".  The player moves the second request to the first itself.
+   The sound command is the script address, stored by one of these three instructions
+   (the player's own stores to the variables are not commands).  The addresses are wider
+   than 8 bits, so packs need new_sound_commands = 1.  Both pieces of code are found in the
+   program by their shape. */
+static struct {
+  int var[3]; // the request variables, 0 = not found
+  int pc[3];  // the game's store to each of them
+} macCmd;
+
+static void mac_reqHigh_w(int n, int data) {
+  UINT8 *ram = memory_region(REGION_CPU1);
+  const int addr = macCmd.var[n];
+  ram[addr + 1] = data;
+  if (activecpu_get_previouspc() == macCmd.pc[n] && (ram[addr] != 0xff || data != 0xff))
+    snd_cmd_log(0, (data << 8) | ram[addr]);
+}
+static WRITE_HANDLER(mac_req0_w) { mac_reqHigh_w(0, data); }
+static WRITE_HANDLER(mac_req1_w) { mac_reqHigh_w(1, data); }
+static WRITE_HANDLER(mac_req2_w) { mac_reqHigh_w(2, data); }
+
+static void mac_findPlayer(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  static const mem_write_handler handlers[3] = { mac_req0_w, mac_req1_w, mac_req2_w };
+  int a, i, len;
+  memset(&macCmd, 0, sizeof(macCmd));
+  for (a = 0; a < 0x8000 - 32; a++) {
+    const UINT8 *c = rom + a;
+    /* 21 tt tt DD 7E 00 CB 27 4F 06 00 09 5E 23 56 ED 53 vv vv */
+    if (!macCmd.var[0] && c[0] == 0x21 && c[3] == 0xdd && c[4] == 0x7e && c[5] == 0x00 && c[6] == 0xcb && c[7] == 0x27 &&
+        c[8] == 0x4f && c[9] == 0x06 && c[10] == 0x00 && c[11] == 0x09 && c[12] == 0x5e && c[13] == 0x23 &&
+        c[14] == 0x56 && c[15] == 0xed && c[16] == 0x53) {
+      macCmd.var[0] = c[17] | (c[18] << 8);
+      macCmd.pc[0] = a + 15;
+    }
+    /* 3A f+1 (3C | FE FF) 20 04 22 f C9 3A s+1 (3C | FE FF) C4 nn nn 22 s C9 */
+    len = (c[3] == 0x3c) ? 1 : (c[3] == 0xfe && c[4] == 0xff) ? 2 : 0;
+    if (!macCmd.var[1] && len && c[0] == 0x3a && c[3+len] == 0x20 && c[4+len] == 0x04 && c[5+len] == 0x22 &&
+        c[6+len] == ((c[1] - 1) & 0xff) && c[7+len] == c[2] && c[8+len] == 0xc9 && c[9+len] == 0x3a &&
+        !memcmp(c + 12 + len, c + 3, len) && c[12+2*len] == 0xc4 && c[15+2*len] == 0x22 &&
+        c[16+2*len] == ((c[10+len] - 1) & 0xff) && c[17+2*len] == c[11+len] && c[18+2*len] == 0xc9) {
+      macCmd.var[1] = c[6+len] | (c[7+len] << 8);
+      macCmd.pc[1] = a + 5 + len;
+      macCmd.var[2] = c[16+2*len] | (c[17+2*len] << 8);
+      macCmd.pc[2] = a + 15 + 2*len;
+    }
+  }
+  for (i = 0; i < 3; i++)
+    if (macCmd.var[i])
+      install_mem_write_handler(0, macCmd.var[i] + 1, macCmd.var[i] + 1, handlers[i]);
+}
+
+static MACHINE_INIT(MAC) {
+  mac_findPlayer();
 }
 
 static MACHINE_RESET(MAC) {
@@ -202,6 +269,9 @@ static WRITE_HANDLER(i8279_w) {
 static WRITE_HANDLER(msm_w) {
   logerror("SND: %x:%02x\n", offset, data);
   if (offset && !(data & 0x80)) {
+    /* A sample starts: the block number is the sound command, 0x00-0x0F (the player, in the NMI
+       handler, starts each sample the game asks for with one such write) */
+    snd_cmd_log(0, data & 0x0f);
     locals.msmData = (data & 0x0f) << 11;
     locals.msmOffset = 0;
     locals.msmToggle = 0;
@@ -241,7 +311,7 @@ static MACHINE_DRIVER_START(mac)
   MDRV_CPU_PORTS(mac_readport, mac_writeport)
   MDRV_CPU_VBLANK_INT(mac_vblank, 1)
   MDRV_TIMER_ADD(mac_nmi, 120)
-  MDRV_CORE_INIT_RESET_STOP(NULL, MAC, NULL)
+  MDRV_CORE_INIT_RESET_STOP(MAC, MAC, NULL)
   MDRV_DIPS(16)
   MDRV_SWITCH_UPDATE(MAC)
   MDRV_NVRAM_HANDLER(generic_0fill)
@@ -286,7 +356,7 @@ static MACHINE_RESET(MACMSM) {
 
 MACHINE_DRIVER_START(macmsm)
   MDRV_IMPORT_FROM(mac)
-  MDRV_CORE_INIT_RESET_STOP(NULL, MACMSM, NULL)
+  MDRV_CORE_INIT_RESET_STOP(MAC, MACMSM, NULL)
   MDRV_SOUND_ADD(MSM5205, MAC_msm5205Int)
 MACHINE_DRIVER_END
 
@@ -661,7 +731,7 @@ MACHINE_DRIVER_START(cic)
   MDRV_CPU_MODIFY("mcpu")
   MDRV_CPU_MEMORY(mac0_readmem, cic_writemem)
   MDRV_CPU_PORTS(mac0_readport, mac0_writeport)
-  MDRV_CORE_INIT_RESET_STOP(NULL, CIC, NULL)
+  MDRV_CORE_INIT_RESET_STOP(MAC, CIC, NULL)
 MACHINE_DRIVER_END
 
 #define CIC_COMPORTS(game, balls) \
