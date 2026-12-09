@@ -7,6 +7,7 @@
 #include "machine/6821pia.h"
 #include "core.h"
 #include "sndbrd.h"
+#include "snd_cmd.h"
 #include "wmssnd.h"
 #include "s4.h"
 #ifdef PROC_SUPPORT
@@ -44,6 +45,7 @@ static struct {
   UINT8  diagnosticLed;
   int    swCol;
   int    ssEn;
+  UINT8  chimes;   // S3 chime games: solenoids 9-16 as last written
 } s4locals;
 
 static data8_t *s4_CMOS;
@@ -221,6 +223,13 @@ static WRITE_HANDLER(s4_sol1_8_w) {
 static WRITE_HANDLER(s4_sol9_16_w) {
   // WPCMAME 20040816 - sound lines also trigger solenoids (for chimes)
   if (!(core_gameData->gen & GEN_S3C)) sndbrd_0_data_w(0, ~data);
+  else { // chime games: the sound lines (solenoids 9-14) ring the chimes, log each one rung by its solenoid number
+    int bit;
+    for (bit = 0; bit < 6; bit++)
+      if (data & ~s4locals.chimes & (1 << bit))
+        snd_cmd_log(0, 9 + bit);
+    s4locals.chimes = data;
+  }
 #ifdef PROC_SUPPORT
   if (coreGlobals.p_rocEn) {
     static UINT8 last_data = 0;
