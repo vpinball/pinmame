@@ -259,6 +259,9 @@ static struct MSM5205interface slalom_msm5205Int = {
   { 100 }
 };
 
+// TODO: the DAC (fed by the first AY8910's port A) is unipolar, and gets only a few writes at boot (Slalom Code 0.3, Bloody Roller),
+// then holds mid scale, i.e. a constant DC in the output. Unclear if it carries audio at all, so no DC offset correction (see dac.c)
+// until verified on the hardware or with a game that plays through it
 static struct DACinterface slalom_dacInt = {
   1,
   { 25 }

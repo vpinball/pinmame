@@ -4480,7 +4480,19 @@
 						Name="sleic"
 						>
 						<File
+							RelativePath=".\..\src\wpc\sims\sleic\bikerace.c"
+							>
+						</File>
+						<File
 							RelativePath=".\..\src\wpc\sims\sleic\iomoon.c"
+							>
+						</File>
+					</Filter>
+					<Filter
+						Name="spinb"
+						>
+						<File
+							RelativePath=".\..\src\wpc\sims\spinb\vrnwrld.c"
 							>
 						</File>
 					</Filter>

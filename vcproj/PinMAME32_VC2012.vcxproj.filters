@@ -130,6 +130,9 @@
     <Filter Include="Source Files\PinMAME\sims\sleic">
       <UniqueIdentifier>{10e2a88b-8006-4ea8-8f32-a5b33d700e5c}</UniqueIdentifier>
     </Filter>
+    <Filter Include="Source Files\PinMAME\sims\spinb">
+      <UniqueIdentifier>{9531d84a-67bc-4e2d-82db-44077e402faf}</UniqueIdentifier>
+    </Filter>
     <Filter Include="Source Files\VC">
       <UniqueIdentifier>{a9c01303-0e45-4912-b899-5ae425ce5d3e}</UniqueIdentifier>
     </Filter>
@@ -1275,8 +1278,14 @@
     <ClCompile Include="..\src\wpc\sims\se\prelim\monopoly.c">
       <Filter>Source Files\PinMAME\sims\se\prelim_se</Filter>
     </ClCompile>
+    <ClCompile Include="..\src\wpc\sims\sleic\bikerace.c">
+      <Filter>Source Files\PinMAME\sims\sleic</Filter>
+    </ClCompile>
     <ClCompile Include="..\src\wpc\sims\sleic\iomoon.c">
       <Filter>Source Files\PinMAME\sims\sleic</Filter>
+    </ClCompile>
+    <ClCompile Include="..\src\wpc\sims\spinb\vrnwrld.c">
+      <Filter>Source Files\PinMAME\sims\spinb</Filter>
     </ClCompile>
     <ClCompile Include="..\src\vc\dirent.c">
       <Filter>Source Files\VC</Filter>
@@ -1417,6 +1426,12 @@
       <Filter>Source Files\external\zlib</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\ymfm\ymfm_opl.cpp">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\ymfm\ymfm_opn.cpp">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClCompile>
+    <ClCompile Include="..\ext\ymfm\ymfm_ssg.cpp">
       <Filter>Source Files\external\ymfm</Filter>
     </ClCompile>
     <ClCompile Include="..\ext\ymfm\ymfm_adpcm.cpp">
@@ -2178,6 +2193,12 @@
       <Filter>Source Files\external\vgm</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\ymfm\ymfm_opm.h">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\ymfm\ymfm_opn.h">
+      <Filter>Source Files\external\ymfm</Filter>
+    </ClInclude>
+    <ClInclude Include="..\ext\ymfm\ymfm_ssg.h">
       <Filter>Source Files\external\ymfm</Filter>
     </ClInclude>
     <ClInclude Include="..\ext\zlib\crc32.h">

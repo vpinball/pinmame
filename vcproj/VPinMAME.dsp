@@ -2178,7 +2178,19 @@ SOURCE=.\src\wpc\sims\se\prelim\monopoly.c
 # PROP Default_Filter ""
 # Begin Source File
 
+SOURCE=.\src\wpc\sims\sleic\bikerace.c
+# End Source File
+# Begin Source File
+
 SOURCE=.\src\wpc\sims\sleic\iomoon.c
+# End Source File
+# End Group
+# Begin Group "spinb"
+
+# PROP Default_Filter ""
+# Begin Source File
+
+SOURCE=.\src\wpc\sims\spinb\vrnwrld.c
 # End Source File
 # End Group
 # End Group

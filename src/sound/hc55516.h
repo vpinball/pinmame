@@ -22,8 +22,9 @@
 void hc55516_set_sample_clock(int num, int frequency);
 
 
-// start the hc55516 subsystem
+// start and stop the hc55516 subsystem
 int hc55516_sh_start(const struct MachineSound *msound);
+void hc55516_sh_stop(void);
 
 // Low-pass output filter types
 #define HC55516_FILTER_C8228   1        // Williams speech board Type 2 (C-8228), system 6/7 (optionally, otherwise C-8226 with a MC3417) and system 9

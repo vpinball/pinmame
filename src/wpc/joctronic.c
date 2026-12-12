@@ -234,6 +234,9 @@ static struct YM2203interface JOCTRONIC_ym2203Int = {
   { &ym2203_irq }
 };
 
+// TODO: both DACs (fed by the AY8910 / YM2203 I/O ports) are unipolar, and get only a few writes at boot (Punky Willy, Walkyria),
+// then hold mid scale, i.e. a constant DC in the output. Unclear if they carry audio at all, so no DC offset correction (see dac.c)
+// until verified on the hardware or with a game that plays through them
 static struct DACinterface JOCTRONIC_dacInt = {
   2,
   { 25, 25 }

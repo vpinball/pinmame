@@ -441,8 +441,12 @@ void cpu_run(void)
 			profiler_mark(PROFILER_EXTRA);
 
 #ifdef REMOTE_DEBUG
-			/* Tiny gap to allow HTTP thread to grab the lock */
-			usleep(1); 
+			/* Tiny gap to allow HTTP thread to grab the lock. Only when it is
+			   waiting for it: a usleep(1) sleeps ~50 us or more, and machines
+			   with many timeslices per second (e.g. a 16 kHz ADPCM VCLK timer)
+			   otherwise lose half their speed. */
+			if (remote_debug_lock_wanted())
+				usleep(1);
 #endif
 			/* if we have a load/save scheduled, handle it */
 			if (loadsave_schedule != LOADSAVE_NONE)
@@ -903,8 +907,17 @@ void time_fence_post()
 
 int time_fence_wait(double secs)
 {
+#if defined(LIBPINMAME)
+	// libpinmame runs no COM and no message pump on the emulation thread, so the wait must not be message-aware:
+	// MsgWaitForMultipleObjects with QS_ALLINPUT returns immediately and forever once any input/event message has
+	// landed in this thread's never-pumped queue (the queue is created by the first wait itself), turning the
+	// fence park into a ~700k iterations/s hot spin burning a full core. A plain object wait only wakes for the
+	// semaphore or the timeout.
+	return time_fence_is_supported() && (WaitForSingleObject(time_fence_semaphore, max((int)ceil(secs * 1000.), 1)) == WAIT_OBJECT_0);
+#else
 	// Wait for the time fence semaphore (returns WAIT_OBJECT_0) or a Windows message (returns WAIT_OBJECT_0+1)
 	return time_fence_is_supported() && (MsgWaitForMultipleObjects(1, &time_fence_semaphore, FALSE, /*INFINITE*/ max((int)ceil(secs * 1000.), 1), QS_ALLINPUT) == WAIT_OBJECT_0);
+#endif
 }
 
 void time_fence_exit()
@@ -964,6 +977,18 @@ void time_fence_exit()
 
 #include <semaphore.h>
 #include <time.h>
+// sem_timedwait's deadline is on CLOCK_REALTIME, so a step back of the wall clock (e.g. NTP, a cabinet
+// without a clock battery) would lengthen the wait by the step. sem_clockwait takes the deadline
+// on CLOCK_MONOTONIC (glibc 2.30+, Android API 30+); elsewhere (musl) the wait stays on CLOCK_REALTIME
+#if (defined(__GLIBC__) && (__GLIBC__ > 2 || (__GLIBC__ == 2 && __GLIBC_MINOR__ >= 30))) || (defined(__ANDROID_API__) && __ANDROID_API__ >= 30)
+ #define TIME_FENCE_MONOTONIC 1
+ #if defined(__GLIBC__) && !defined(__USE_GNU)
+  // glibc only declares it under _GNU_SOURCE
+  extern int sem_clockwait(sem_t *sem, clockid_t clock, const struct timespec *abstime);
+ #endif
+#else
+ #define TIME_FENCE_MONOTONIC 0
+#endif
 static sem_t time_fence_semaphore;
 static int time_fence_initialized = 0;
 static int max(int a, int b)
@@ -990,13 +1015,21 @@ void time_fence_post()
 
 int time_fence_wait(double secs)
 {
-	// sem_timedwait takes an absolute CLOCK_REALTIME deadline, not a duration
+	// sem_clockwait and sem_timedwait take an absolute deadline, not a duration
 	struct timespec deadline;
+#if TIME_FENCE_MONOTONIC
+	clock_gettime(CLOCK_MONOTONIC, &deadline);
+#else
 	clock_gettime(CLOCK_REALTIME, &deadline);
+#endif
 	const long long ns = (long long)deadline.tv_nsec + (long long)max((int)ceil(secs * 1000000000.), 1);
 	deadline.tv_sec += (time_t)(ns / 1000000000LL);
 	deadline.tv_nsec = (long)(ns % 1000000000LL);
+#if TIME_FENCE_MONOTONIC
+	return time_fence_is_supported() && (sem_clockwait(&time_fence_semaphore, CLOCK_MONOTONIC, &deadline) == 0);
+#else
 	return time_fence_is_supported() && (sem_timedwait(&time_fence_semaphore, &deadline) == 0);
+#endif
 }
 
 void time_fence_exit()

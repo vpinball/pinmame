@@ -552,6 +552,8 @@ INLINE int popcount16(data32_t pat)
 {
 #if (defined(__GNUC__) || defined(__clang__)) && (defined(__POPCNT__) || defined(__aarch64__))
 	return __builtin_popcount(pat & 0xffff);
+#elif defined(_MSC_VER) && defined(_M_ARM64)
+	return (int)_CountOneBits(pat & 0xffff);
 #else
 	pat &= 0xffff;
 	pat -= (pat >> 1) & 0x5555;

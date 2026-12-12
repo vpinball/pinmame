@@ -56,8 +56,8 @@ if(SDL3PINMAME_SYSTEM_SDL)
 else()
    include(FetchContent)
 
-   set(SDL_VERSION 3.4.14)
-   set(SDL_SHA256 30d4aa2b3037718142b32dffd4e72f917ebb6cc5227150e7bb9c45efb2153aeb)
+   set(SDL_VERSION 3.4.20)
+   set(SDL_SHA256 f3bb06f55bed9557227a700af2ea62e49497ebdf58037732a731a5fb3ef8581f)
 
    set(SDL_SHARED OFF CACHE BOOL "" FORCE)
    set(SDL_STATIC ON CACHE BOOL "" FORCE)
@@ -693,7 +693,9 @@ add_executable(sdl3pinmame
    src/wpc/sims/s11/prelim/eatpm.c
    src/wpc/sims/s7/full/bk.c
    src/wpc/sims/s7/full/tmfnt.c
+   src/wpc/sims/sleic/bikerace.c
    src/wpc/sims/sleic/iomoon.c
+   src/wpc/sims/spinb/vrnwrld.c
    src/wpc/slalom.c
    src/wpc/sleic.c
    src/wpc/sleic.h
@@ -748,6 +750,10 @@ add_executable(sdl3pinmame
    ext/ymfm/ymfm_opm.h
    ext/ymfm/ymfm_opl.cpp
    ext/ymfm/ymfm_opl.h
+   ext/ymfm/ymfm_opn.cpp
+   ext/ymfm/ymfm_opn.h
+   ext/ymfm/ymfm_ssg.cpp
+   ext/ymfm/ymfm_ssg.h
    ext/ymfm/ymfm_adpcm.cpp
    ext/ymfm/ymfm_adpcm.h
    ext/ymfm/ymfm_pcm.cpp

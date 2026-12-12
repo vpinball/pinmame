@@ -54,6 +54,9 @@ public:
 	// command recording flag mutator
 	void recordSoundCmds(const bool rec_sound_cmds);
 
+	// loop points flag mutator
+	void useLoopPoints(const bool use_loop_points_in);
+
 	// initialize processing state
 	virtual void init();
 
@@ -68,6 +71,9 @@ public:
 	// command skip count accessor/mutator
 	void setSkipCount(const unsigned int skip_count_in);
 	unsigned int getSkipCount() const;
+
+	// whether the pack has a sample for this command
+	bool hasSample(const unsigned int cmd_combined_in) { return getSample(cmd_combined_in) != ~0u; }
 
 public: // data
 
@@ -100,7 +106,8 @@ protected: // functions
 	// set volume on provided stream
 	static bool setStreamVolume(unsigned int stream_in, const float vol_in);
 
-	// get volume on provided stream, -FLT_MAX on error
+	// get volume on provided stream (as last set with setStreamVolume, before the global and master
+	// volume), -FLT_MAX on error
 	static float getStreamVolume(unsigned int stream_in);
 
 	// Return ROM shortname
@@ -119,12 +126,18 @@ protected: // data
 
 private: // functions
 
+	// set the volume of all playing streams again, after a change of the global or master volume
+	// (io_mutex must be held)
+	static void reapplyStreamVolumes();
+
 private: // data
 
 	bool rec_snd_cmds = false;
 	bool use_rom_ctrl = true;
+	bool use_loop_points = false;
 	static float global_vol;
 	static float master_vol;
+	static std::unordered_map<unsigned int, float> stream_vol; // per stream volume, before the global and master volume
 	unsigned int skip_count;
 };
 
@@ -162,8 +175,8 @@ inline void AltsoundProcessorBase::recordSoundCmds(const bool rec_sound_cmds) {
 
 // ----------------------------------------------------------------------------
 
-inline void AltsoundProcessorBase::setMasterVol(const float vol_in) {
-	master_vol = vol_in;
+inline void AltsoundProcessorBase::useLoopPoints(const bool use_loop_points_in) {
+	use_loop_points = use_loop_points_in;
 }
 
 // ----------------------------------------------------------------------------

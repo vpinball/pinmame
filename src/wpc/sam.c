@@ -2113,30 +2113,35 @@ static void sam_nodebus_msg_received()
 			UINT8 cmd = nblocals.rcvMsg[2];
 			if ((cmd & 0xC0) == 0x80) {
 				// 0x80/0x90/0xA0/0xB0: Set/Fade LED command
-				// TODO startLedIndex (up to 63) plus the message's LED count is not checked against ledCount / ledMap[64]: a long or malformed
-				//      message would read past ledMap and write the level into whatever output slot it finds there
-				int startLedIndex = cmd & 0x3F;
+				const int startLedIndex = cmd & 0x3F;
+				int ledCount, levelPos, levelStride; // levels are at rcvMsg[levelPos + i * levelStride]
 				if ((nblocals.bridge == SAM_NB_STARTREK) || (nblocals.bridge == SAM_NB_MUSTANG) ) {
-					int ledCount = payload - 1;
-					for (int i = 0; i < ledCount; i++)
-						coreGlobals.physicOutputState[nodeboard->ledMap[startLedIndex + i]].value = (float)nblocals.rcvMsg[3 + i] / 255.f;
+					ledCount = payload - 1;
+					levelPos = 3;
+					levelStride = 1;
 				}
 				else {
-					int ledCount = payload - 3;
 					// TODO implement fadeMode to get smoother light shading (320Hz fading & PWM, instead of update at communication rate which seems to vary from 30 to 60Hz)
 					UINT8 fadeMode = nblocals.rcvMsg[3];
-					if (fadeMode == 0xFF) { // Per Led fade mode
-						ledCount /= 2;
+					if (fadeMode == 0xFF) { // Per Led fade mode: each level comes after its Led's fade mode byte (not implemented)
+						ledCount = (payload - 3) / 2;
 						assert((ledCount * 2) == (payload - 3));
-						for (int i = 0; i < ledCount; i++)
-							// nblocals.rcvMsg[4 + i * 2 + 0] is the fade mode per Led (not implemented)
-							coreGlobals.physicOutputState[nodeboard->ledMap[startLedIndex + i]].value = (float)nblocals.rcvMsg[4 + i * 2 + 1] / 255.f;
+						levelPos = 5;
+						levelStride = 2;
 					}
 					else { // Global fade mode
-						for (int i = 0; i < ledCount; i++)
-							coreGlobals.physicOutputState[nodeboard->ledMap[startLedIndex + i]].value = (float)nblocals.rcvMsg[4 + i] / 255.f;
+						ledCount = payload - 3;
+						levelPos = 4;
+						levelStride = 1;
 					}
 				}
+				// A malformed message must not run past the board's Leds (ledMap)
+				if (ledCount > nodeboard->ledCount - startLedIndex) {
+					assert(FALSE);
+					ledCount = nodeboard->ledCount - startLedIndex;
+				}
+				for (int i = 0; i < ledCount; i++)
+					coreGlobals.physicOutputState[nodeboard->ledMap[startLedIndex + i]].value = (float)nblocals.rcvMsg[levelPos + i * levelStride] / 255.f;
 			}
 			else {
 				switch (cmd) {

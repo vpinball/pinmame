@@ -48,6 +48,7 @@ static struct {
   UINT32 solenoids;
   UINT8  dispSeg[7];
   UINT8  swCol[5];
+  UINT8  pioSwCol; // switch column selected on the 8255 games (swCol[] is rewritten by SWITCH_UPDATE)
   UINT8  sndCmd;
 } locals;
 
@@ -113,6 +114,7 @@ static WRITE_HANDLER(disp2_w) {
 // external sound
 static WRITE_HANDLER(snd2_w) {
   locals.sndCmd = data;
+  snd_cmd_log(0, data); // each write is one command (the NMI makes the sound CPU read it once)
   cpu_set_nmi_line(INDER_SND_CPU, PULSE_LINE);
 }
 
@@ -183,10 +185,10 @@ static READ_HANDLER(ci20_porta_r) { logerror("UNDOCUMENTED: ci20_porta_r\n"); re
 static READ_HANDLER(ci20_portb_r) { logerror("UNDOCUMENTED: ci20_portb_r\n"); return 0; }
 // switch & dip reading
 static READ_HANDLER(ci20_portc_r) {
-	if (locals.swCol[0] > 2)
-		return coreGlobals.swMatrix[locals.swCol[0]-2];
+	if (locals.pioSwCol > 2)
+		return coreGlobals.swMatrix[locals.pioSwCol-2];
 	else
-		return core_getDip(locals.swCol[0]);
+		return core_getDip(locals.pioSwCol);
 }
 
 static READ_HANDLER(ci21_porta_r) { logerror("UNDOCUMENTED: ci21_porta_r\n"); return 0; }
@@ -204,9 +206,9 @@ static READ_HANDLER(ci23_portc_r) { logerror("UNDOCUMENTED: ci23_portc_r\n"); re
 // define switch column
 static WRITE_HANDLER(ci20_porta_w) {
 	if (data < 0xff)
-		locals.swCol[0] = core_BitColToNum(data);
+		locals.pioSwCol = core_BitColToNum(data);
 	else
-		locals.swCol[0] = 6;
+		locals.pioSwCol = 6;
 }
 // (always 00?)
 static WRITE_HANDLER(ci20_portb_w) {
@@ -267,6 +269,11 @@ static WRITE_HANDLER(disp16_w) {
 
 // sound
 static WRITE_HANDLER(snd_w) {
+  // The sound CPUs poll this latch and only take a byte while its bit 7 is set. The game rewrites
+  // the latch every pass, so log a command once, when the latch changes to a value with bit 7 set
+  // (00 releases the latch).
+  if ((data & 0x80) && data != locals.sndCmd)
+    snd_cmd_log(0, data);
   locals.sndCmd = data;
 }
 // unknown, 0x21 on game start, 0x20 on game over

@@ -29,11 +29,17 @@ Add -skip_gamewarnings option, for headless runs of not-yet-working/imperfect ga
 Fixed 'F6' DMD frame recording into the 'DmdDump' folder in PinMAME(32) and xpinmame (only worked in VPinMAME before)
 
 Fixed debugger lockup when tabbing backwards
+Fixed debugger crashes when using a large -debug_resolution (e.g. 1280x960)
+
+PinMAME(32) on Windows is now DPI aware: on a scaled desktop (125%, 150%, ...) the game window opens at the desktop scale, and the debugger
+ at its nearest whole multiple (so no longer blurry), also after moving a window to a monitor with another scale
+PinMAME(32)'s game window can be scaled freely, with bilinear filtering as in VPinMAME (before, the image only grew in whole multiples)
 
 Fixed broken fast frames UI/registry option (VPinMAME, to enable faster boot/startup) and nothrottle (PinMAME(32), e.g. for benchmarking)
  also added the "fastframes" command line option to PinMAME(32)
 
 Fixed in libPinMAME: Handle aliases properly
+libPinMAME's float audio format (PINMAME_AUDIO_FORMAT_FLOAT) now takes the mixer output directly, unclipped and undithered (before, it was converted from the 16bit buffers)
 
 Simulator: add possibility to add a 'autoBall'
 
@@ -43,6 +49,7 @@ Fixed sounds.dat for WPCS (especially Twilight Zone) (and some general cleanups 
 Added sound commands of 725 games to sound.dat (unnamed for now)
 
 Altsound: swap Info and Error log levels
+          add support for loop points in sound files
 
 Fixed colorize DMD option
 
@@ -54,7 +61,8 @@ Get rid of BASS external dependency (used for internal AltSound mode 1 support) 
 *** CORE/CPU ***
 Added Pinball 2000 emulation. It works in principle, but the CPU is clocked way too low (0.33x) for performance reasons (for now)! Still, it seems to work reasonably well, most likely as the graphics/video part is not emulated cycle-accurate and thus much faster than the clock rate implies
 Added Spooky Pinball Pinheck emulation
-Added Stern SPIKE 1 emulation (not fully emulated low level, also employs higher level system call emulation; also exclusively featured in 64bit builds, due to the asset size (for now))
+Added Stern SPIKE 1 emulation (not fully emulated low level, also employs higher level system call emulation). Due to the asset size (up to 1.8 GB),
+ 32bit windows builds only run the smaller titles (Transformers, Avengers, Supreme, Spider-Man, Whoa Nellie; others as the host's memory allows), and error/report on a set too large to load
 Added Atari 4x4 emulation (incl. both POKEYs for sound, displays, lamps, solenoids and a preliminary simulator). The playfield is only partly known, so switch and lamp names come from the pencilled factory diagram and the ROM
 Added Recreativos Franco emulation (Super Star), including improved i8085 emulation
 Added Recel System III emulation, every known game: Poker Plus, Fair Fight, Mr. Evil, Alaska (Interflip), Hot & Cold and Screech (both Inder), Mr. Doom, Cavalier, SwashBuckler, Don Quijote and Torneo on the 256-byte PROM,
@@ -107,10 +115,14 @@ Fixed trolls in Medieval Madness
 Improved Taito reset/(re-)load behavior (on real machines, it tries to resume the resetted game, PinMAME instead now forces the machine into a stable 'new' state/attract-mode)
 Changed the Taito service keys to match VPX's taito.vbs: 6 Statistics, 7 Test/Reset, 8 Adjustments, 9 Diagnostics, 0 Enter, - Configurations, PgUp box door, PgDn sound test
 Improved sound for Metal Man, and a bit for Jolly Park and Verne's World (in general, slightly more authentic MSM5205 sound)
+Improved emulation of Spinballs Mach 2, Jolly Park and Verne's World (and simulator added for Verne's World)
+ Also fixed Bushido's 'Number of loops for Extra Ball' DIP switch (only two of its four settings could be selected)
+ And changed Mach 2's default 'Coins Per Game' DIP setting to 50 ptas 1 Game, 200 ptas 5 Games
 Fixed Wico's Af-Tor music/note tempo (and some minor details)
 Slightly improved YM262 sound for Sir Lancelot
 Slightly improved Astrocade sound for Rotation VIII
 Slightly improved MC3417 (Bally -56) speech (e.g. Flash Gordon Vocalizer), should feature less 'clicks'
+Fixed choppy HC55516 speech (Williams System 3 to 11, WPC before DCS) with a sample rate above 48000Hz
 Improved AY8910 sound emulation (more accurate noise, measured DAC curve, 16-step envelope)
 Improved TMS52X0 sound emulation (more accurate, many previously needed hacks disabled)
 Improved (slightly) the SN76496/SN76489(A)/SN76494 sound emulation (more accurate noise and fix lowest note)
@@ -119,17 +131,34 @@ Improved Tecnoplay (X Force & Space Team) sound emulation (incl. TMS7000 & Y8950
 Improved Zaccaria prototype games sound emulation (Strike, Ski Jump, Space City)
 Discrete sound emulation (Gottlieb Sys 1, Inder, JVH, LTD, Micropin, Playmatic, Recel, Zaccaria) now runs at 192kHz (much less aliasing) and removes the DC offset similar to a real output coupling capacitor (where needed/unknown-so-far)
 Gottlieb Sys 80/80A sound and Sound & Speech boards now oversample the DAC output, with the output filtering and coupling from the schematics (removes the DC offset and aliasing, and the old filter/fade workarounds)
+Removed the DC offset of the 8-bit sound DACs (the real boards are AC-coupled) on Bally -51N, Squawk & Talk and Cheap Squeak, Grand Products 301/Bullseye, Barni, Game Plan MSU-3, Nuova Bell, Cirsa/Stargame (Mephisto, Sport 2000, Space Ship/White Force), JVH (Formula 1), LTD Ekky, Rowamet and Zaccaria 1346/1370/13136 (held a DC level between sounds (often full scale))
 Rebalanced sound levels:
  Gottlieb Sys 80B DAC (~6dB too loud since 2016 regression, incl. clipping :/)
  Tecnoplay 6502 DAC (~same, could also clip)
  and the Data East YM2151/MSM5205 board (Laser War to TMNT: music a bit louder vs. the speech/samples)
 Wired up sample rate selection for Verne's World and Jolly Park (potentially fixes some samples played)
 Fixed sound problems if a OKI6295 game is used after a OKI6376 game (e.g. GTS3 after Sleic)
-Added manual sound commands (sound commander) for the Bally Cheap Squeak and Turbo Cheap Squeak sound boards
-Fixed the sound command logging and altsound handling for Bally MPU-17/MPU-35 machines: it now filters only the commands the game sends to the -32/-50, -51, -56, Squawk & Talk and Cheap Squeak boards, and to Nuova Bell's -51N, -61N and own sound boards
-Fixed the sound command logging and altsound handling for Whirlwind: the bytes that drive the solenoid overlay board are no longer also logged as sound commands
-Fixed the sound command logging and altsound handling for the Bally 6803 machines: one byte per command (the one the sound strobe goes out with), not every write of port 1
-Added sound command logging for Stern SB-300, Atari Gen1/2, Early Inder & Romstar's Goofy Hoops
+Added manual sound commands (sound commander) for the Bally Cheap Squeak and Turbo Cheap Squeak and Nuova Bell -51N sound boards
+Sound commander's commands are now also passed to libPinMAME's sound command callback
+Added or fixed the sound command logging and altsound handling for the following machines/generations:
+ Atari Gen1/2
+ Bally MPU-17/MPU-35: it now filters only the commands the game sends to the -32/-50, -51, -56, Squawk & Talk and Cheap Squeak boards, and to Nuova Bell's -51N, -61N and own sound boards
+ Bally 6803: one byte per command (the one the sound strobe goes out with), not every write of port 1
+ Bally Video Pins
+ Capcom
+ Game Plan MSU-3
+ Hankin
+ Early Inder
+ Mr. Game
+ Pinball 2000
+ Playmatic Sound-3 (Cerberus)
+ Playmatic Zira
+ Romstar's Goofy Hoops
+ Spinball / Inder
+ Stern SB-300
+ Tecnoplay Scramble
+ Whirlwind: the bytes that drive the solenoid overlay board are no longer also logged as sound commands
+ Zaccaria 1311
 Slightly improved Williams System 3-7, 9/11 and WPC89 sound boards output (some loud sounds did clip (e.g. Addams Family))
 Improved BSMT2000 sound emulation speed a bit
 Fixed the BSMT2000 logo attract mode jingle on Data East/Sega/Stern games
@@ -164,7 +193,7 @@ Fixed missing score digits for Inder
 Fixed F-14 solenoid 10 declared as a GI relay
 Fixed the RollerCoaster Tycoon 7.02, Spanish set not working
 
-*** ROM SUPPORT *** Thanks to Tom Collins/Scorbit, Paul Swan, Dieter Werner, Victor Fernandez, Jordi Beltran, ipdb.org, Billc479, Scott Charles, inkochnito, frisbez, Chad Hendrickson, idealjoker, ingo333, RedBall, Quench, slochar, Jesus Carballo, Rockman i uri666arcade de l'associació ARCADE (Recreativas.org), myPinballs, hemtoni
+*** ROM SUPPORT *** Thanks to Tom Collins/Scorbit, Paul Swan, Dieter Werner, Victor Fernandez, Jordi Beltran, ipdb.org, Billc479, Scott Charles, inkochnito, frisbez, Chad Hendrickson, idealjoker, ingo333, RedBall, Quench, slochar, Jesus Carballo, Rockman i uri666arcade de l'associació ARCADE (Recreativas.org), myPinballs, hemtoni, Joseph Blasi
 New:
 Elbos: Genesis
 IDSA: Fantastic Car
@@ -239,16 +268,24 @@ Arena (rev. 2) (most likely official, but unreleased so far, makes it the newest
 Atlantis (rev. 3 Tournament MOD v3931)
 Bad Cats LF-1 (French)
 Bad Cats (The Cat's Meow) (MOD 1.2 & 1.3)
-Bike Race (V4.1) (V4.1, press start MOD, free play)
+Bike Race (V4.1) (V4.1, press start MOD, free play) (V4.1, press start MOD, free play, English)
+Black Knight 2000 (L-4C Competition MOD Fixed 1M jackpot)
+Black Knight 2000 (L-4C Competition MOD Per-player jackpot)
+Bushido (MOD ball saver hold, tilt warnings) (for all 3 sets)
 Corvette LA-2
 Cue Ball Wizard (Spanish / Vifico license)
+Cyclone (L-5C Competition MOD)
 Diner LA-4 (Fixed Right Ramp MOD)
 Dragonfist (MOD 17)
+F-14 Tomcat (L-F MOD)
 Funhouse 9.07H (Ballsaver MOD), 9.05H + (Ballsaver MOD) (both are independently done versions)
 Gorgar L-2 (most likely official, but unreleased so far, makes it the newest version available)
 High Speed G-4 (aka German PROTO4), L-1 (but coming from a Unidesa / Cirsa licensed board)
-Hurricane D-2 LED Ghost Fix + Ball Saver MOD
+Hurricane (D-2 LED Ghost Fix + Ball Saver MOD), (L-2C Competition MOD)
 Io Moon (earlier ROM revision), (PRESS START tournament MOD), (tournament MOD, free play)
+Jolly Park (MOD no flipper kill, locks protected, ball saver fixes, tilt warnings)
+Mach 2 (MOD no flipper kill, locks protected, ball saver fix) (for both sets)
+Machine: Bride of Pinbot, The (L-8 Tournament MOD)
 Mata Hari (Free Play and MODified rules, 6 and 7 digit versions (latter requires DIP 19 on))
 Maverick 4.04 (German, Display 4.00)
 Monte Carlo (German) (most likely older revision than existing one, see above)
@@ -265,7 +302,9 @@ Surf 'n Safari (Tournament MOD)
 Swords of Fury (Richrom/Lionman MOD V1, with and without swords sounds)
 Terminator 2: Judgment Day (L-2, P-1 Sound)
 Transporter the Rescue L-3 (Fixed Jackpot MOD), LX-4 (Competition MOD in 2 variants: 'adult' and clean (one replaced word))
+Verne's World (MOD serve fix, 60s timeout, last game scores, PRESS START), (add-on MOD, so plus: no flipper kill, locks protected, ball saver fixes, tilt warnings)
 Victory (tournament/competition MOD 1.1 & 1.2 & 1.3)
+Waterworld (rev.5-FIX MOD)
 World Cup Soccer LA-1
 
 

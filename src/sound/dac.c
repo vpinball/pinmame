@@ -19,8 +19,14 @@ static int output[MAX_DAC];
 
    All other chips keep the plain int16 path.
 
-   Currently: Gottlieb System 80B/3 and Tecnoplay's (Scramble), Taito's sintetizador, Mr. Game's stereo pair, and the Williams System 3-7, 9/11
-   and WPC89 sound boards (Bingo is left alone deliberately - there the main CPU pokes the DAC port directly and it is not clear the value is a waveform rather than a level).
+   Currently: Gottlieb System 80B/3 and Tecnoplay's (Scramble), Taito's sintetizador, Mr. Game's stereo pair, the Williams System 3-7, 9/11
+   and WPC89 sound boards, Bally's -51N, Squawk & Talk and Cheap Squeak, Grand Products' 301/Bullseye, Barni, Game Plan's MSU-3, Nuova Bell,
+   Cirsa/Stargame (Mephisto, Sport 2000), Stargame's AY-fed DAC, JVH's Formula 1 board, LTD's Ekky module, Rowamet, and Zaccaria's 1346,
+   1370 and 13136 boards.
+
+   Left alone: Bingo (the main CPU writes the port some 52000 times a second, also when idle, so maybe not audio at all), Joctronic and
+   Slalom (only a few writes at boot so far, so unclear what they carry), and Technoplay (see techno.c).
+   The 8-bit entry points (DAC_DC_offset_correction_data_w(), DAC_x_DC_offset_correction_data_w) take the same input as DAC_data_w().
 
    Filtering per output sample pins it to DAC_SAMPLE_RATE, so the cutoff below is what you actually get.
    10Hz costs -0.04dB at 100Hz and -0.46dB at 30Hz, and settles a DC step in about 16ms */
@@ -237,4 +243,20 @@ WRITE_HANDLER( DAC_0_signed_data_w )
 WRITE_HANDLER( DAC_1_signed_data_w )
 {
 	DAC_signed_data_w(1,data);
+}
+
+/* the same 8-bit unsigned input as DAC_data_w(), through the DC offset correction (for chips declared in DACinterface.dc_offset_correction) */
+void DAC_DC_offset_correction_data_w(int num, int data)
+{
+	DAC_DC_offset_correction_data_16_w(num, data * 0x101 / 2);
+}
+
+WRITE_HANDLER( DAC_0_DC_offset_correction_data_w )
+{
+	DAC_DC_offset_correction_data_w(0,data);
+}
+
+WRITE_HANDLER( DAC_1_DC_offset_correction_data_w )
+{
+	DAC_DC_offset_correction_data_w(1,data);
 }

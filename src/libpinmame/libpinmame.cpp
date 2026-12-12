@@ -22,7 +22,7 @@
 #if (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64) || defined(__ia64__) || defined(__x86_64__)
  #define SSE_DISPLAY_OPT
  #include <emmintrin.h>
-#elif (defined(_M_ARM) || defined(_M_ARM64) || defined(__arm__) || defined(__arm64__) || defined(__aarch64__)) && (!defined(__ARM_ARCH) || __ARM_ARCH >= 7) && (!defined(_MSC_VER) || defined(__clang__)) //!! disable sse2neon if MSVC&non-clang
+#elif (defined(_M_ARM) || defined(_M_ARM64) || defined(__arm__) || defined(__arm64__) || defined(__aarch64__)) && (!defined(__ARM_ARCH) || __ARM_ARCH >= 7)
  #define SSE_DISPLAY_OPT // uses sse2neon then
  #include "../../ext/sse2neon.h"
 #else
@@ -43,6 +43,7 @@ extern "C" {
 #include "video.h"
 #include "audit.h"
 #include "mech.h"
+#include "snd_cmd.h"
 #include "memory.h"
 
 extern int throttle;
@@ -294,6 +295,7 @@ static struct MsgLocals
    std::unique_ptr<PinballPlugin::Controller::CtrlItemProvider<DisplaySrcId>> displayProvider;
 
    unsigned int onAudioCmdId;
+   unsigned int onAudioLegacyCmdId;
    unsigned int onAudioUpdateId;
    unsigned int nAudioChannels;
    std::unique_ptr<AudioUpdateMsg> audioUpdate;
@@ -391,9 +393,12 @@ static const char* CheckGameAlias(const char* const romName)
 
 			char* token = strtok(line, ", ");
 
-			if (!strcasecmp(token, romName))
+			if (token && !strcasecmp(token, romName))
 			{
-				strcpy(_aliasFromFile,  strtok(nullptr, " ,\r\n#;'"));
+				const char* const alias = strtok(nullptr, " ,\r\n#;'");
+				if (!alias)
+					continue;
+				strcpy(_aliasFromFile, alias);
 				fclose(file);
 				return _aliasFromFile;
 			}
@@ -611,6 +616,9 @@ extern "C" int osd_start_audio_stream(const int stereo)
 {
    msgLocals.nAudioChannels = stereo ? 2 : 1;
 
+   // float output skips the mixer's INT16 conversion (no clipping at full scale, no dither)
+   mixer_set_float_output(_p_Config->audioFormat == PINMAME_AUDIO_FORMAT_FLOAT);
+
    if (msgLocals.msgApi != nullptr)
    {
       // Number of samples per frame supported by the output, which we suppose to be the default of the machine
@@ -648,6 +656,7 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
          return 0;
 
       const int samplesThisFrame = mixer_samples_this_frame();
+      const bool isFloat = _p_Config->audioFormat == PINMAME_AUDIO_FORMAT_FLOAT;
 
       // Data are only valid in the context of the call, we need to copy the data to feed them on the message thread.
       AudioUpdateMsg* audioUpdate = new AudioUpdateMsg();
@@ -655,11 +664,11 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
       audioUpdate->sourceId = { msgLocals.endpointId, 0 }; // Source is always tied to endpoint
       audioUpdate->streamId = { msgLocals.endpointId, 0 }; // Single stream source
       audioUpdate->channelFormat = (msgLocals.nAudioChannels == 1) ? CTLPI_AUDIO_FORMAT_CHANNEL_MONO : CTLPI_AUDIO_FORMAT_CHANNEL_STEREO;
-      audioUpdate->sampleFormat = CTLPI_AUDIO_FORMAT_SAMPLE_INT16;
+      audioUpdate->sampleFormat = isFloat ? CTLPI_AUDIO_FORMAT_SAMPLE_FLOAT : CTLPI_AUDIO_FORMAT_SAMPLE_INT16;
       audioUpdate->sampleRate = Machine->sample_rate;
-      audioUpdate->bufferSize = samplesThisFrame * 2 * msgLocals.nAudioChannels;
+      audioUpdate->bufferSize = samplesThisFrame * (isFloat ? (int)sizeof(float) : (int)sizeof(INT16)) * msgLocals.nAudioChannels;
       audioUpdate->buffer = new uint8_t[audioUpdate->bufferSize];
-      memcpy(audioUpdate->buffer, p_buffer, audioUpdate->bufferSize);
+      memcpy(audioUpdate->buffer, isFloat ? static_cast<const void*>(mixer_float_buffer()) : static_cast<const void*>(p_buffer), audioUpdate->bufferSize);
 
       msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, [](void* userData) {
          AudioUpdateMsg* msg = static_cast<AudioUpdateMsg*>(userData);
@@ -678,7 +687,7 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
       if (_p_Config->audioFormat == PINMAME_AUDIO_FORMAT_INT16)
          return (*(_p_Config->cb_OnAudioUpdated))((void*)p_buffer, samplesThisFrame, _p_userData);
 
-      src_short_to_float_array(p_buffer, _audioData, samplesThisFrame * _audioInfo.channels);
+      memcpy(_audioData, mixer_float_buffer(), samplesThisFrame * _audioInfo.channels * sizeof(float));
 
       return (*(_p_Config->cb_OnAudioUpdated))((void*)_audioData, samplesThisFrame, _p_userData);
    }
@@ -791,9 +800,24 @@ static void OnSoundCommand(void* userData)
 	delete msg;
 }
 
-extern "C" void libpinmame_snd_cmd_log(int boardNo, int cmd)
+static void OnLegacySoundCommand(void* userData)
 {
-	if (_p_Config->cb_OnSoundCommand)
+   PinMAMEChildBoardEventMsg* msg = static_cast<PinMAMEChildBoardEventMsg*>(userData);
+	if (msgLocals.msgApi != nullptr && msgLocals.registered)
+		msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.onAudioLegacyCmdId, msg);
+	delete msg;
+}
+
+// Where the command comes from (src, SND_CMD_*, see snd_cmd.h) and whether the board logs its old data writes for the
+// old packs (legacyBoard, SNDBRD_DATALOG_LEGACY) go to the message listeners, as alt_sound_handle needs them to take the
+// stream a pack was made for (new_sound_commands). The SND_CMD_LEGACY writes only go out as OnAudioLegacyCmd, so
+// that a listener that doesn't know about them doesn't play them next to the driver's own commands, and the C callback
+// is not called for them, for the same reason.
+extern "C" void libpinmame_snd_cmd_log(int boardNo, int cmd, int src, int legacyBoard)
+{
+	const bool legacy = (src == SND_CMD_LEGACY);
+
+	if (!legacy && _p_Config->cb_OnSoundCommand)
 		(*(_p_Config->cb_OnSoundCommand))(boardNo, cmd, _p_userData);
 
 	if (msgLocals.msgApi != nullptr && msgLocals.registered)
@@ -801,7 +825,9 @@ extern "C" void libpinmame_snd_cmd_log(int boardNo, int cmd)
       PinMAMEChildBoardEventMsg* msg = new PinMAMEChildBoardEventMsg();
 		msg->boardNo = static_cast<unsigned int>(boardNo);
 		msg->cmd = static_cast<unsigned int>(cmd);
-		msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, OnSoundCommand, msg);
+		msg->src = static_cast<unsigned int>(src);
+		msg->legacyBoard = legacyBoard ? 1u : 0u;
+		msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, legacy ? OnLegacySoundCommand : OnSoundCommand, msg);
 	}
 }
 
@@ -2304,6 +2330,15 @@ PINMAMEAPI int PinmameReadMainCPUByte(const uint32_t address, uint8_t* const p_v
 	return PinmameReadMainCPUMemory(address, p_value, 1);
 }
 
+/* Where the main CPU reads an address from: the read table first, which follows banks (Williams
+   System 7 reads 0x0000-0x00FF from a bank onto 0x1000, and the region image holds nothing there),
+   then the region image, for RAM a handler serves. */
+static const uint8_t* MainCPUReadBase(const uint32_t address)
+{
+	const uint8_t* const p_memory = static_cast<const uint8_t*>(memory_get_read_ptr(0, address));
+	return p_memory ? p_memory : static_cast<const uint8_t*>(memory_find_base(0, address));
+}
+
 /* A NULL from memory_get_read_ptr() means the read table holds a handler rather than
    a direct pointer, not that the address is unreadable at all, se.c routes all of
    Whitestar/Sega main RAM through ram_r. memory_find_base() has no bounds check. */
@@ -3422,6 +3457,7 @@ static void SetupMsgApiVideoDisplays()
 static void SetupMsgApiAudioStreaming()
 {
    msgLocals.onAudioCmdId = msgLocals.msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_EVT_ON_AUDIO_CMD);
+   msgLocals.onAudioLegacyCmdId = msgLocals.msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_EVT_ON_AUDIO_LEGACY_CMD);
    msgLocals.onAudioUpdateId = msgLocals.msgApi->GetMsgID(CTLPI_NAMESPACE, CTLPI_AUDIO_ON_UPDATE_MSG);
 
    msgLocals.audioProvider = std::make_unique<PinballPlugin::Controller::CtrlItemProvider<AudioSrcId>>(msgLocals.msgApi, msgLocals.endpointId, CTLPI_AUDIO_GET_SRC_MSG, CTLPI_AUDIO_ON_SRC_CHG_MSG);
@@ -3487,6 +3523,7 @@ static void ReleaseMsgApi()
    msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.onAudioUpdateId, &audioStreamStop); // End of stream
    msgLocals.audioProvider = nullptr;
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioCmdId);
+   msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioLegacyCmdId);
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioUpdateId);
 
    msgLocals.displayProvider = nullptr;
@@ -3758,23 +3795,11 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
             if (fields.contains("mask"))
                parseAddress(fields["mask"], byteMask);
             int nibble = 0;
-            // A field that names its own mask has been authored against the byte as it stands, so a
-            // nibble declared by the platform's memory_layout must not silently reinterpret it. Both
-            // are byte-level rules and applying them together destroys the field: centaur reads its
-            // game-over lamp as mask 0x04 at 0x20C, which the bally-35-8K layout covers with a
-            // high-nibble NVRAM region, and 0x04 selects a bit the high nibble does not contain --
-            // masking then shifting yields 0 for every byte the machine can hold.
-            //
-            // A nibble on the field itself still wins below: that is the author saying so directly,
-            // and the same map does exactly that for current_ball and player_count, which share a
-            // byte at 0x0B.
-            const bool fieldNamesItsOwnMask = fields.contains("mask");
             for (const auto& region : memRegions)
             {
                if (region.start <= offsets[0] && offsets[0] <= region.end)
                {
-                  if (!fieldNamesItsOwnMask)
-                     nibble = region.nibble;
+                  nibble = region.nibble;
                   break;
                }
             }
@@ -3852,70 +3877,54 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
                   // FIXME We take for granted that we will read in a continuous block of RAM (dangerous)
                   // FIXME we consider that the map always apply to CPU #0 which should be true, but there may be exceptions to this
                   const unsigned int baseOffset = isLittleEndian ? offsets.back() : offsets.front();
-                  const uint8_t* const ptr = static_cast<const uint8_t*>(memory_find_base(0, baseOffset));
+                  const uint8_t* const ptr = MainCPUReadBase(baseOffset);
                   if (ptr == nullptr)
                      return;
-                  if (isBCD)
+                  // As the format's reference parser (py-pinmame-nvmaps nvram_parser.py, get_bytes) does: the bytes of the field
+                  // in big endian order; for a 4-bit memory (nibble of the field, or of the platform region holding it), the
+                  // selected nibble of each byte, packed two by two into bytes (a lone first nibble when their count is odd); then
+                  // the mask, which applies to these packed bytes. A mask is authored against the value as the machine stores it:
+                  // a lamp of a Bally 5101 RAM, kept by PinMAME in the high nibble of its byte with the low nibble set to 0xF, is
+                  // 'mask 0x04' (bit 2 of the nibble), not 0x40, and a mask applied to the whole byte reads the 0xF.
+                  uint8_t bytes[32];
+                  size_t count = 0;
+                  uint8_t packed = 0;
+                  size_t remaining = std::min(offsets.size(), sizeof(bytes) * (nibble == 0 ? 1 : 2));
+                  const auto push = [&](unsigned int offset)
                   {
-                     if (isLittleEndian)
-                     {
-                        for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
-                        {
-                           const uint8_t num = (*(ptr + *it - baseOffset)) & byteMask;
-                           const uint8_t dig1 = (num & 0x0F);
-                           const uint8_t dig2 = (num >> 4);
-                           if (nibble == 0)
-                              v = (v * 100) + (dig2 > 9 ? 0 : dig2 * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 1)
-                              v = (v * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 2)
-                              v = (v * 10) + (dig2 > 9 ? 0 : dig2);
-                        }
-                     }
+                     if (remaining == 0)
+                        return;
+                     const uint8_t b = *(ptr + offset - baseOffset);
+                     remaining--;
+                     if (nibble == 0)
+                        bytes[count++] = b & byteMask;
                      else
                      {
-                        for (auto offset : offsets)
+                        packed = static_cast<uint8_t>((packed << 4) | (nibble == 1 ? (b & 0x0F) : (b >> 4)));
+                        if (remaining % 2 == 0)
                         {
-                           const uint8_t num = (*(ptr + offset - baseOffset)) & byteMask;
-                           const uint8_t dig1 = (num & 0x0F);
-                           const uint8_t dig2 = (num >> 4);
-                           if (nibble == 0)
-                              v = (v * 100) + (dig2 > 9 ? 0 : dig2 * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 1)
-                              v = (v * 10) + (dig1 > 9 ? 0 : dig1);
-                           else if (nibble == 2)
-                              v = (v * 10) + (dig2 > 9 ? 0 : dig2);
+                           bytes[count++] = packed & byteMask;
+                           packed = 0;
                         }
                      }
-                  }
+                  };
+                  if (isLittleEndian)
+                     for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
+                        push(*it);
                   else
+                     for (const auto offset : offsets)
+                        push(offset);
+                  for (size_t i = 0; i < count; i++)
                   {
-                     if (isLittleEndian)
+                     const uint8_t num = bytes[i];
+                     if (isBCD)
                      {
-                        for (auto it = offsets.rbegin(); it != offsets.rend(); ++it)
-                        {
-                           const uint8_t num = (*(ptr + *it - baseOffset)) & byteMask;
-                           if (nibble == 0)
-                              v = (v << 8) | num;
-                           else if (nibble == 1)
-                              v = (v << 4) | (num & 0x0F);
-                           else if (nibble == 2)
-                              v = (v << 4) | (num >> 4);
-                        }
+                        const uint8_t dig1 = (num & 0x0F);
+                        const uint8_t dig2 = (num >> 4);
+                        v = (v * 100) + (dig2 > 9 ? 0 : dig2 * 10) + (dig1 > 9 ? 0 : dig1);
                      }
                      else
-                     {
-                        for (auto offset : offsets)
-                        {
-                           const uint8_t num = (*(ptr + offset - baseOffset)) & byteMask;
-                           if (nibble == 0)
-                              v = (v << 8) | num;
-                           else if (nibble == 1)
-                              v = (v << 4) | (num & 0x0F);
-                           else if (nibble == 2)
-                              v = (v << 4) | (num >> 4);
-                        }
-                     }
+                        v = (v << 8) | num;
                   }
 
                   if (valueOffset != 0.0 || valueScale != 1.0)
@@ -3974,7 +3983,7 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
             getter = [offsets, byteMask, nullMode, charMap](unsigned int index, void* pResult)
                {
                   const unsigned int baseOffset = offsets[0];
-                  const uint8_t* const ptr = static_cast<const uint8_t*>(memory_find_base(0, baseOffset));
+                  const uint8_t* const ptr = MainCPUReadBase(baseOffset);
                   if (ptr == nullptr)
                      return;
 

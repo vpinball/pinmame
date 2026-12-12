@@ -106,6 +106,9 @@ public:
     }
 
     size_t i = Support::ctz(_bit_word);
+    if (_idx + i >= _end) { // PINMAME: upstream e243475, else start > end and the range size wraps around
+      return false;
+    }
 
     *range_start = _idx + i;
     _bit_word = ~(_bit_word ^ ~(Support::bit_ones<T> << i));
@@ -398,7 +401,13 @@ public:
       // for incremental mode blocks.
       ASMJIT_ASSERT(_search_start >= released_area_size);
       _search_start -= released_area_size;
+      _search_end = _area_size; // PINMAME: upstream 622d147, everything after _search_start is unused (a full block has _search_end 0)
       _largest_unused_area += released_area_size;
+
+      if (area_used() == initial_area_start()) { // PINMAME: upstream 622d147, so an emptied block is released/reused
+        clear_flags(kFlagDirty);
+        add_flags(kFlagEmpty);
+      }
     }
     else {
       _search_start = Support::min(_search_start, released_area_start);
@@ -431,6 +440,7 @@ public:
 
     if (Support::bool_and(is_incremental(), _search_start == shrunk_area_end)) {
       _search_start -= shrunk_area_size;
+      _search_end = _area_size; // PINMAME: upstream 622d147
       _largest_unused_area += shrunk_area_size;
     }
     else {

@@ -44,6 +44,10 @@
 static char debugms[] = "01234567";
 // ok
 static READ_HANDLER(snd300_r) {
+#if MC6840_SOUND
+  if (st300_mc6840_active())
+    return st300_mc6840_r(offset);
+#endif
   logerror("%04x: snd300_r adress A%c data latch %02x give %02x \n", activecpu_get_previouspc(), debugms[offset],snddatst300.ax[offset],snddatst300.axb[offset]);
   snddatst300.axb[2] = snddatst300.timer1 / 256;
   snddatst300.axb[3] = snddatst300.timer1 -  (snddatst300.axb[2] * 256);
@@ -134,6 +138,11 @@ static WRITE_HANDLER(st300_delay_w) {
       snd_cmd_log(0, st300cmd.addr);
   }
 }
+// how the sound commands on the solenoid lines are taken, see by35_sndCmd
+#define BY35_SNDCMD_ONE    1
+#define BY35_SNDCMD_LOHI   2
+#define BY35_SNDCMD_HILO   3
+#define BY35_SNDCMD_STROBE 4
 
 static struct {
   int a0, a1, b0, b1, /*ca10,*/ ca11, ca20, ca21, cb10, /*cb11,*/ cb20, cb21;
@@ -353,6 +362,8 @@ static WRITE_HANDLER(pia1ca2_w) {
   {
     sndbrd_0_ctrl_w(0, data);
     //Note: HNK only, not for LISY at the moment
+    if (locals.sndCmdMode == BY35_SNDCMD_STROBE && data && !locals.ca21) // sound strobe rises
+      snd_cmd_log(0, locals.b1 & 0x0f);
   }
 //  ok
   if ((sb == SNDBRD_ST300V) && (data)) {
@@ -378,10 +389,9 @@ static WRITE_HANDLER(pia0ca2_w) {
      (CB2), with Sound E as bit 4
    - BY35_SNDCMD_LOHI: the -56, the Squawk & Talk, the Cheap Squeak and Nuova Bell's -51N and
      -61N read the two writes after the rise as nibbles, the low one first
-   - BY35_SNDCMD_HILO: Nuova Bell's own board reads them high nibble first (see nuova_man_w) */
-#define BY35_SNDCMD_ONE  1
-#define BY35_SNDCMD_LOHI 2
-#define BY35_SNDCMD_HILO 3
+   - BY35_SNDCMD_HILO: Nuova Bell's own board reads them high nibble first (see nuova_man_w)
+   - BY35_SNDCMD_STROBE: the Hankin board takes the nibble when its own strobe (CA2) rises, see
+     pia1ca2_w */
 static void by35_sndCmd(int data) {
   if (!locals.sndCmdWait)
     return;
@@ -438,7 +448,8 @@ static READ_HANDLER(pia1ca1_r) {
 /* PIA1:CB2-W Solenoid/Sound select */
 static WRITE_HANDLER(pia1cb2_w) {
   int sb = core_gameData->hw.soundBoard;		// ok
-  if (data && !locals.cb21) locals.sndCmdWait = (locals.sndCmdMode == BY35_SNDCMD_ONE) ? 1 : 2;
+  if (data && !locals.cb21 && locals.sndCmdMode != BY35_SNDCMD_STROBE)
+    locals.sndCmdWait = (locals.sndCmdMode == BY35_SNDCMD_ONE) ? 1 : 2;
   locals.cb21 = data;
   if (((locals.hw & BY35HW_SCTRL) == 0) && ((sb & 0xff00) != SNDBRD_ST300) && (sb != SNDBRD_ASTRO) && (sb & 0xff00) != SNDBRD_ST100)
    	// ok
@@ -688,8 +699,11 @@ static MACHINE_INIT(by35) {
       locals.sndCmdMode = BY35_SNDCMD_LOHI; break;
     case SNDBRD_NUOVA:
       locals.sndCmdMode = BY35_SNDCMD_HILO; break;
+    case SNDBRD_HANKIN:
+      locals.sndCmdMode = BY35_SNDCMD_STROBE; break;
   }
-  if (locals.sndCmdMode) sndbrd_logData(0, 0);
+  if (locals.sndCmdMode) // old AltSound packs use the data writes (not Hankin's: solenoid writes mixed in)
+    sndbrd_logData(0, (locals.sndCmdMode == BY35_SNDCMD_STROBE) ? SNDBRD_DATALOG_OFF : SNDBRD_DATALOG_LEGACY);
 
   if ((sb & 0xff00) == SNDBRD_ST300 || sb == SNDBRD_ASTRO) {
     install_mem_write_handler(0,0x00a0, 0x00a7, snd300_w);  // ok
@@ -699,7 +713,7 @@ static MACHINE_INIT(by35) {
     if (st300cmd.ptr) {
       install_mem_write_handler(0,st300cmd.ptr, st300cmd.ptr+1, st300_ptr_w);
       install_mem_write_handler(0,st300cmd.delay, st300cmd.delay, st300_delay_w);
-      sndbrd_logData(0, 0); // st300_delay_w logs the sound commands
+      sndbrd_logData(0, SNDBRD_DATALOG_OFF); // st300_delay_w logs the sound commands
     }
   } else if (sb == SNDBRD_ST100) {
     install_mem_write_handler(0,0x00a0, 0x00a0, stern100_snd_w); // sounds on (DIP 23 = 1)
