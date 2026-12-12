@@ -1340,7 +1340,19 @@ PINMAMEAPI void PinmameSetConfig(const PinmameConfig* const p_config)
 
 	libpinmame_log_info("PinmameSetConfig(): sampleRate=%d, vpmPath=%s", _p_Config->sampleRate, _p_Config->vpmPath);
 
+	// The host may call this again before PinmameRun (VPX's plugin does, to turn the sound off when the
+	// table asks for it). Keep what was set in between through the other calls: the cheat flag, the
+	// modulated/physical output mode (SolMask(2)) and the time fence. Losing the output mode made tables
+	// that use physical outputs (UseVPMModSol = 2) read every solenoid as off.
+	const int cheat = options.cheat;
+	const int usemodsol = options.usemodsol;
+	const double time_fence = options.time_fence;
+
 	memset(&options, 0, sizeof(options));
+
+	options.cheat = cheat;
+	options.usemodsol = usemodsol;
+	options.time_fence = time_fence;
 
 	options.samplerate = _p_Config->sampleRate;
 	options.skip_gameinfo = 1;
