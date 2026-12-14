@@ -663,7 +663,7 @@ MACHINE_DRIVER_END
 /    System 11C sound board
 /---------------------------*/
 #define S11CS_PIA0    7
-#define S11CS_BANK0   4
+#define S11CS_BANK0   9
 
 static void s11cs_piaIrqA(int state);
 static void s11cs_piaIrqB(int state);
@@ -911,7 +911,7 @@ static void s11js_ym2151IRQ(int state) {
 /*----------------------------------------
 /  WPC sound board (pre-DCS, aka WPC89)
 /----------------------------------------*/
-#define WPCS_BANK0  4
+#define WPCS_BANK0  8
 
 /*-- internal sound interface --*/
 static WRITE_HANDLER(wpcs_latch_w);
