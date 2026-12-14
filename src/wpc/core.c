@@ -1830,6 +1830,50 @@ VIDEO_UPDATE(core_gen) {
   video_update_core_status(bitmap, cliprect);
 }
 
+static UINT8 wiredFlipperBits(UINT8 switches, int enabled) {
+  if (!enabled) return 0;
+  return ((switches & CORE_SWLLFLIPBUTBIT) ? CORE_LLFLIPSOLBITS : 0)
+       | ((switches & CORE_SWLRFLIPBUTBIT) ? CORE_LRFLIPSOLBITS : 0);
+}
+
+static int reportPhysicalSolenoids(void) {
+  return coreGlobals.nSolenoids &&
+    ((options.usemodsol & (CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_FORCE_ON)) ||
+     ((core_gameData->gen & (GEN_ALLWPC | GEN_SAM)) && (options.usemodsol & CORE_MODOUT_ENABLE_MODSOL)));
+}
+
+#ifdef LIBPINMAME
+// Sample the cabinet buttons on the emulation thread without advancing switch
+// scans, EOS timers or mechanics. Share the normal callback history so the
+// next interface update cannot report a second edge for the same stroke.
+void core_updateWiredFlippers(int enabled) {
+  if (g_fHandleKeyboard || coreGlobals.hasModulatedFlippers || (core_gameData->hw.flippers & FLIP_SOL(FLIP_L))) return;
+  const UINT8 buttons = coreGlobals.swMatrix[CORE_FLIPPERSWCOL] ^ coreGlobals.invSw[CORE_FLIPPERSWCOL];
+  const UINT8 bits = wiredFlipperBits(buttons, enabled);
+  const UINT32 mask = CORE_LLFLIPSOLBITS | CORE_LRFLIPSOLBITS;
+  if ((coreGlobals.solenoids2 & mask) == bits) return;
+  coreGlobals.solenoids2 = (coreGlobals.solenoids2 & ~mask) | bits;
+  if (reportPhysicalSolenoids()) {
+    for (int sol = CORE_FIRSTLFLIPSOL; sol <= sLLFlip && sol <= coreGlobals.nSolenoids; ++sol) {
+      const UINT8 value = (bits & (1u << (sol - CORE_FIRSTLFLIPSOL))) ? 255 : 0;
+      UINT8 *last = &locals.lastPhysicsOutput[CORE_MODOUT_SOL0 + sol - 1];
+      if (*last != value) {
+        *last = value;
+        OnSolenoid(sol, value);
+      }
+    }
+  } else {
+    const UINT64 outputs = (UINT64)bits << (CORE_FIRSTLFLIPSOL - 1);
+    const UINT64 lower = (UINT64)mask << (CORE_FIRSTLFLIPSOL - 1);
+    const UINT64 changed = (outputs ^ locals.lastSol) & lower & vp_getSolMask64();
+    locals.lastSol = (locals.lastSol & ~lower) | outputs;
+    for (int sol = CORE_FIRSTLFLIPSOL; sol <= sLLFlip; ++sol)
+      if (changed & ((UINT64)1 << (sol - 1)))
+        OnSolenoid(sol, (outputs >> (sol - 1)) & 1);
+  }
+}
+#endif
+
 /*---------------------
 /  Update all switches
 /----------------------*/
@@ -1881,11 +1925,7 @@ void core_updateSw(int flipEn) {
 
   /*-- fake solenoids if not CPU controlled --*/
   if ((flip & FLIP_SOL(FLIP_L)) == 0) {
-    coreGlobals.solenoids2 &= 0xffffff00;
-    if (flipEn) {
-      if (swFlip & CORE_SWLLFLIPBUTBIT) coreGlobals.solenoids2 |= CORE_LLFLIPSOLBITS;
-      if (swFlip & CORE_SWLRFLIPBUTBIT) coreGlobals.solenoids2 |= CORE_LRFLIPSOLBITS;
-    }
+    coreGlobals.solenoids2 = (coreGlobals.solenoids2 & 0xffffff00) | wiredFlipperBits(swFlip, flipEn);
   }
 
   /*-- EOS switches --*/
@@ -1927,8 +1967,7 @@ void core_updateSw(int flipEn) {
             (SIM_BALLS(inports[CORE_SIMINPORT])));
 
   /*-- Report changed solenoids --*/
-  if (coreGlobals.nSolenoids && 
-     ((options.usemodsol & (CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_FORCE_ON)) || ((core_gameData->gen & (GEN_ALLWPC | GEN_SAM)) && (options.usemodsol & CORE_MODOUT_ENABLE_MODSOL)) ))
+  if (reportPhysicalSolenoids())
   {
     float state[CORE_MODOUT_SOL_MAX];
     #if defined(VPINMAME) || defined(LIBPINMAME)
