@@ -20,6 +20,7 @@ static struct {
 } locals;
 
 static INTERRUPT_GEN(spectra_vblank) {
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(11)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(11));
 }
 
@@ -135,14 +136,12 @@ static WRITE_HANDLER(spectra_CMOS_w) {
         digit = (UINT8)core_bcd2seg7[segData];
     }
     coreGlobals.segments[offset].w = digit;
-    coreGlobals.lampMatrix[10 - offset / 8] &= 0xff ^ (1 << (offset % 8));
-    coreGlobals.lampMatrix[10 - offset / 8] |= ((data >> 4) & 1) << (offset % 8);
+    // One store each: hosts poll lampMatrix and solenoids from their own thread
+    coreGlobals.lampMatrix[10 - offset / 8] = (coreGlobals.lampMatrix[10 - offset / 8] & (0xff ^ (1 << (offset % 8)))) | (((data >> 4) & 1) << (offset % 8));
   } else if (offset > 0x3f && offset < 0x70) {
-    coreGlobals.lampMatrix[(offset - 0x40) / 8] &= 0xff ^ (1 << (offset % 8));
-    coreGlobals.lampMatrix[(offset - 0x40) / 8] |= (data & 1) << (offset % 8);
+    coreGlobals.lampMatrix[(offset - 0x40) / 8] = (coreGlobals.lampMatrix[(offset - 0x40) / 8] & (0xff ^ (1 << (offset % 8)))) | ((data & 1) << (offset % 8));
   } else if (offset > 0x6f && offset < 0x80) {
-    coreGlobals.solenoids &= 0xffff ^ (1 << (offset - 0x70));
-    coreGlobals.solenoids |= (data & 1) << (offset - 0x70);
+    coreGlobals.solenoids = (coreGlobals.solenoids & (0xffff ^ (1 << (offset - 0x70)))) | ((data & 1) << (offset - 0x70));
   }
 }
 

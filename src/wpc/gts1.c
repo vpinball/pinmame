@@ -64,6 +64,7 @@ static INTERRUPT_GEN(GTS1_vblank) {
 	/*-- solenoids --*/
 	coreGlobals.solenoids = locals.solenoids;
 
+	// TODO: wired flippers only sampled once per frame, and no ~1 ms periodic interrupt for core_updateWiredFlippers(core_getSol(17)) (see core.h): find a fitting periodic hook, rather than adding a timer
 	core_updateSw(core_getSol(17));
 }
 

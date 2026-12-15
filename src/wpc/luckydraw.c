@@ -25,6 +25,7 @@ static INTERRUPT_GEN(mirco_vblank) {
   if (!(locals.vblankCount % core_gameData->hw.gameSpecific1)) {
     coreGlobals.solenoids = locals.solenoids;
   }
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE); // flippers are directly driven by solenoids
 }
 

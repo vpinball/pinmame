@@ -21,6 +21,7 @@ static struct {
 } locals;
 
 static INTERRUPT_GEN(slalom_vblank) {
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE); // game enables flippers directly
 }
 

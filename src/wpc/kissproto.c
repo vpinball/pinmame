@@ -41,6 +41,7 @@ static INTERRUPT_GEN(by8035_vblank) {
     memset(locals.segments, 0, sizeof(locals.segments));
   }
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

@@ -110,6 +110,7 @@ static INTERRUPT_GEN(MIDWAY_vblank) {
     locals.solenoids = 0;
   }
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(12)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(12));
 }
 

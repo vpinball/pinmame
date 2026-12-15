@@ -640,13 +640,35 @@ static core_tGameData pzGameData = {
   }
 };
 
+/* L-x/D-x: no Fliptronic board, the flippers are wired through the GameOn relay */
+static core_tGameData pzWiredGameData = {
+  GEN_WPCDMD, wpc_dispDMD,
+  {
+    FLIP_SWNO(12,11),
+    0,0,0,0,0,0,0,
+    NULL, pz_handleMech, pz_getMech, pz_drawMech,
+    &pz_lampPos
+#ifdef ENABLE_MECHANICAL_SAMPLES
+    , pz_samsolmap
+#endif
+  },
+  &pzSimData,
+  {
+    {0}, /* sNO */
+    /*Coin    1     2     3     4     5     6     7     8     9    10   Cab.  Cust */
+    { 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05 },
+    /*Start    Tilt    SlamTilt    CoinDoor    Shooter */
+    { swStart, swTilt, swSlamTilt, swCoinDoor, 0},
+  }
+};
+
 /*---------------
    Game handling
  ----------------*/
 static int trick = 44;
 
 static void init_pz(void) {
-  core_gameData = &pzGameData;
+  core_gameData = strncasecmp(Machine->gamedrv->name, "pz_f", 4) ? &pzWiredGameData : &pzGameData; // only the F-x sets have a Fliptronic board
   trick = 44;
   hc55516_set_sample_clock(0, 22372);
 }

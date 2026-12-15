@@ -170,6 +170,7 @@ static struct pia6821_interface pia[] = {{
 }};
 
 static INTERRUPT_GEN(boomerang_vblank) {
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(2)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(2));
 }
 

@@ -70,6 +70,7 @@ static void s7_piaIrq(int state) {
 }
 
 static INTERRUPT_GEN(s7_irq) {
+  core_updateWiredFlippers(s7locals.ssEn);
   s7_irqline(1);
   timer_set(TIME_IN_CYCLES(32,0),0,s7_irqline);
 }

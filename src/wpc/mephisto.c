@@ -805,6 +805,7 @@ static READ_HANDLER(ic20_pc_r) {
 static WRITE_HANDLER(ic9_pa_w) {
   const int pos = data & 0x07;
   int blk;
+  UINT32 sols = coreGlobals.solenoids; /* then one store: hosts poll solenoids from their own thread */
 
   for (blk = 0; blk < 3; blk++) {
     /* coil number == mask bit; Mephisto counts the position the other way
@@ -812,8 +813,8 @@ static WRITE_HANDLER(ic9_pa_w) {
     const int coil = blk * 8 +
                      (core_gameData->hw.gameSpecific1 ? (7 - pos) : pos);
     const UINT32 bit = 1u << coil;
-    if (data & (0x08 << blk)) coreGlobals.solenoids |=  bit;
-    else                      coreGlobals.solenoids &= ~bit;
+    if (data & (0x08 << blk)) sols |=  bit;
+    else                      sols &= ~bit;
   }
 
   /* Coils 1-3 (SORTING RAMP EJECTOR, KICKBACK, BUMPER) are fired by the
@@ -829,8 +830,9 @@ static WRITE_HANDLER(ic9_pa_w) {
      deliberately EXCLUDED -- the ROM drives those two itself on its own timed
      schedule (0xC3CA), and asserting them from raw contact state holds them
      on for as long as the contact is closed, which the ROM never does. */
-  if (!core_gameData->hw.gameSpecific1)              /* Sport 2000 only */
-    coreGlobals.solenoids |= (locals.qcState & 0x0e); /* coils 1-3 only  */
+  if (!core_gameData->hw.gameSpecific1) /* Sport 2000 only */
+    sols |= (locals.qcState & 0x0e);    /* coils 1-3 only  */
+  coreGlobals.solenoids = sols;
 
   /* Feed the PWM integrator with the same 24-bit state, quick-contact OR
      included -- this is what MACHINE_INIT(CIRSA)'s
@@ -1315,8 +1317,7 @@ static SWITCH_UPDATE(CIRSA) {
         const UINT8 bit = (UINT8)(i ? CORE_SWLRFLIPBUTBIT : CORE_SWLLFLIPBUTBIT);
         if (moved & bit) {
           const UINT8 idx = cirsaFlipSw[i][0], msk = cirsaFlipSw[i][1];
-          if (but & bit) coreGlobals.swMatrix[idx] |=  msk;
-          else           coreGlobals.swMatrix[idx] &= ~msk;
+          core_setSwBits(idx, msk, (but & bit) ? msk : 0); /* atomic: the host writes the matrix too */
         }
       }
       locals.lastFlipBut = but;
@@ -1341,6 +1342,7 @@ static INTERRUPT_GEN(cirsa_vblank) {
      keys when flipEn is true.  It deliberately does NOT touch the flipper
      button switches, which the real machine still reads while tilted.  Same
      shape as gts1.c:112, gts80.c:91-108, s11.c:358, alvg.c:558, zac.c:78. */
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(!locals.inhFlip) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(!locals.inhFlip);
   {
     /* All EIGHT bits, and for BOTH games.  Each ROM numbers eight quick

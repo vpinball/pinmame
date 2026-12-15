@@ -512,26 +512,30 @@ static INTERRUPT_GEN(wpc_interface_update) {
     //   We use state of FastFlip address as a fake GameOn (letting the client decide to use it or not)
     //   If Fastflip is missing, we default to mirroring the high bit of WPC_GILAMPS
     // Note that these states are stored in solenoids2 (sol 33..35) but are remapped to solenoid 29..31 in core.c
+    UINT32 sol2;
     if (wpc_fastflip_addr == 0)
     {
-      coreGlobals.solenoids2 = (wpc_data[WPC_GILAMPS] & 0xe0) << 3;
+      sol2 = (wpc_data[WPC_GILAMPS] & 0xe0) << 3;
       core_write_pwm_output(CORE_MODOUT_SOL0 + 29 - 1, 3, wpc_data[WPC_GILAMPS] >> 5);
     }
     else
     {
       assert(core_gameData->gen & GENWPC_HASFLIPTRON);
-      coreGlobals.solenoids2 = (wpc_data[WPC_GILAMPS] & 0x60) << 3;
+      sol2 = (wpc_data[WPC_GILAMPS] & 0x60) << 3;
       core_write_pwm_output(CORE_MODOUT_SOL0 + 29 - 1, 2, wpc_data[WPC_GILAMPS] >> 5);
       if (wpc_ram[wpc_fastflip_addr] > 0)
-        coreGlobals.solenoids2 |= 0x400;
+        sol2 |= 0x400;
       core_write_pwm_output(CORE_MODOUT_SOL0 + 31 - 1, 1, wpc_ram[wpc_fastflip_addr] > 0 ? 1 : 0);
     }
 
-    // ROM controlled flipper coils when using FlipTronics
-    if (core_gameData->gen & GENWPC_HASFLIPTRON) {
-      coreGlobals.solenoids2 |= wpclocals.solFlip;
+    if (core_gameData->gen & GENWPC_HASFLIPTRON) { // ROM controlled flipper coils when using FlipTronics
+      sol2 |= wpclocals.solFlip;
       wpclocals.solFlip = wpclocals.solFlipPulse;
     }
+    else // Wired flippers: core_updateSw and core_updateWiredFlippers own these bits
+      sol2 |= coreGlobals.solenoids2 & 0xff;
+    // One store: hosts poll solenoids2 (GameOn, flipper bits) from their own thread
+    coreGlobals.solenoids2 = sol2;
   }
   else if (((wpclocals.interfaceUpdateCount % WPC_INTERFACE_UPD_PER_FRAME) == 0) && (core_gameData->gen & GENWPC_HASFLIPTRON)) {
     coreGlobals.solenoids2 = (coreGlobals.solenoids2 & (0xffffff00 | wpclocals.nonFlipBits)) | wpclocals.solFlip;
@@ -584,8 +588,9 @@ static INTERRUPT_GEN(wpc_interface_update) {
   // Update segments & diagnostic leds accumulated over a few 'frames'
   if ((wpclocals.interfaceUpdateCount % (WPC_INTERFACE_UPD_PER_FRAME*WPC_DISPLAYSMOOTH)) == 0) {
     if ((core_gameData->gen & GENWPC_HASDMD) == 0) {
+      // commas cleared before the copy: hosts poll segments from their own thread
+      wpclocals.alphaSeg[15].w &= ~0x8080; wpclocals.alphaSeg[35].w &= ~0x8080;
       memcpy(coreGlobals.segments, wpclocals.alphaSeg, sizeof(coreGlobals.segments));
-      coreGlobals.segments[15].w &= ~0x8080; coreGlobals.segments[35].w &= ~0x8080;
       memset(wpclocals.alphaSeg, 0, sizeof(wpclocals.alphaSeg));
     }
     coreGlobals.diagnosticLed = wpclocals.diagnosticLed;
@@ -1145,12 +1150,10 @@ static void wpc_pic_w(int data) {
 /  Generate IRQ interrupt
 /--------------------------*/
 static INTERRUPT_GEN(wpc_irq) {
-#if defined(LIBPINMAME) && !defined(PROC_SUPPORT)
   // Before Fliptronics the buttons drive the coils through the GameOn relay.
   // Sample that circuit every 1.024 ms, even while CPU interrupts are masked.
   if (core_gameData->gen & (GEN_WPCALPHA_1 | GEN_WPCALPHA_2 | GEN_WPCDMD))
     core_updateWiredFlippers(wpc_data[WPC_GILAMPS] & 0x80);
-#endif
   // Only raise line if periodic IRQ is enabled on WPC chip
   if (wpc_data[WPC_ZC_IRQ_ACK] & 0x04)
     cpu_set_irq_line(WPC_CPUNO, M6809_IRQ_LINE, HOLD_LINE);

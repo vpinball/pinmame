@@ -25,6 +25,8 @@ static struct {
 } locals;
 
 static INTERRUPT_GEN(mac_vblank) {
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers() with the same enable as below
+  // from a ~1 ms periodic interrupt, if any (see core.h)
   if (locals.isCic)
     core_updateSw(core_getSol(9));
   else
@@ -619,12 +621,14 @@ static WRITE_HANDLER(i8279_w_cic) {
         coreGlobals.segments[16 + locals.i8279reg].w = core_bcd2seg7[data & 0x0f];
         coreGlobals.segments[locals.i8279reg].w = core_bcd2seg7[data >> 4];
       } else {
-        coreGlobals.segments[16 + locals.i8279reg].w = mac_bcd2seg(data);
-        coreGlobals.segments[locals.i8279reg].w = mac_bcd2seg(data >> 4);
+        UINT16 lo = mac_bcd2seg(data), hi = mac_bcd2seg(data >> 4);
+        // commas set before the store: hosts poll segments from their own thread
         if (locals.i8279reg == 0 || locals.i8279reg == 3 || locals.i8279reg == 7 || locals.i8279reg == 10) {
-          if (coreGlobals.segments[locals.i8279reg].w) coreGlobals.segments[locals.i8279reg].w |= 0x80;
-          if (coreGlobals.segments[16 + locals.i8279reg].w) coreGlobals.segments[16 + locals.i8279reg].w |= 0x80;
+          if (hi) hi |= 0x80;
+          if (lo) lo |= 0x80;
         }
+        coreGlobals.segments[16 + locals.i8279reg].w = lo;
+        coreGlobals.segments[locals.i8279reg].w = hi;
       }
       if (locals.i8279reg == 6) {
         if ((data & 0x0f) > 7) {

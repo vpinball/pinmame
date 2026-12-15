@@ -93,6 +93,7 @@ static INTERRUPT_GEN(ATARI1_vblank) {
   }
 
   //Flippers are activated differently for almost every pinball of this generation...
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 
@@ -120,6 +121,7 @@ static INTERRUPT_GEN(ATARI2_vblank) {
   /*update leds*/
   coreGlobals.diagnosticLed = locals.diagnosticLed;
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(16)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(16));
 }
 
@@ -139,6 +141,7 @@ static INTERRUPT_GEN(ATARI4_vblank) {
   /   switch or relay that gates them on the board is not identified (yet).  $200A
   /   bits 0 and 4 hold rather than pulse, but no flipper button has a
   /   handler, so the ROM does not show they follow the button or the game --*/
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

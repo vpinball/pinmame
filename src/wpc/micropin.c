@@ -286,6 +286,7 @@ static SWITCH_UPDATE(MICROPIN) {
 }
 
 static INTERRUPT_GEN(mp_vblank) {
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(12)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(12));
 }
 static INTERRUPT_GEN(mp_irq) {
@@ -398,6 +399,7 @@ static INTERRUPT_GEN(mp2_vblank) {
   coreGlobals.diagnosticLed = memory_region(REGION_CPU1)[0x2247] >> 7;
   cpu_set_irq_line(0, IRQ_LINE_NMI, core_getSw(-7) ? ASSERT_LINE : CLEAR_LINE);
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 
@@ -433,8 +435,11 @@ static WRITE_HANDLER(mxxxx_w) {
 }
 
 static WRITE_HANDLER(disp_w) {
+  const int loSeg = 63 - offset * 2;
+  UINT16 lo = core_bcd2seg7a[data & 0x0f];
+  if (loSeg == 5 && lo) lo |= 0x80; // comma set before the store: hosts poll segments from their own thread
   coreGlobals.segments[62 - offset * 2].w = core_bcd2seg7a[data >> 4];
-  coreGlobals.segments[63 - offset * 2].w = core_bcd2seg7a[data & 0x0f];
+  coreGlobals.segments[loSeg].w = lo;
   if (coreGlobals.segments[5].w) coreGlobals.segments[5].w |= 0x80;
   if (offset == 0x16) {
     coreGlobals.lampMatrix[8] = (coreGlobals.lampMatrix[8] & 0x0f) | (data & 0xf0);

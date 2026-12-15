@@ -74,6 +74,7 @@ static INTERRUPT_GEN(JP_vblank) {
     memset(locals.segments, 0xff, sizeof(locals.segments));
   }
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(7)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(7));
 }
 
@@ -485,6 +486,7 @@ static INTERRUPT_GEN(JP2_vblank) {
   /*-- display --*/
   memcpy(coreGlobals.segments, locals.segments, sizeof(locals.segments));
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(12)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(12));
 }
 

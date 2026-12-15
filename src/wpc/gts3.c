@@ -349,6 +349,7 @@ static WRITE_HANDLER( xvia_1_cb2_w ) {
 //IRQ:  IRQ to Main CPU
 static void GTS3_irq(int state) {
 	// logerror("IN VIA_IRQ - STATE = %x\n",state);
+	core_updateWiredFlippers(GTS3locals.solenoids & 0x80000000); // GameOn is solenoid #31 for all tables
 #if !VIA6522_ACCURATE // IRQ comes from the VIAs otherwise
 	cpu_set_irq_line(GTS3_CPUNO, 0, GTS3locals.irq?ASSERT_LINE:CLEAR_LINE);
 	GTS3locals.irq = !GTS3locals.irq;

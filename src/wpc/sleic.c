@@ -590,6 +590,7 @@ static INTERRUPT_GEN(SLEIC_interface_update) {
   if (locals.iomDerivedSol.serve)     locals.iomDerivedSol.serve--;
   if (locals.iomDerivedSol.bankReset) locals.iomDerivedSol.bankReset--;
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

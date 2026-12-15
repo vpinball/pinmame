@@ -96,6 +96,7 @@ static INTERRUPT_GEN(vblank) {
   if ((locals.vblankCount % TECNO_SOLSMOOTH) == 0) {
 	locals.solenoids = coreGlobals.pulsedSolState;
   }
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(20)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(20));
 }
 

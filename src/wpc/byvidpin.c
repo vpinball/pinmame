@@ -276,6 +276,7 @@ static INTERRUPT_GEN(byVP_vblank) {
   /* Generate VBLANK interrupt on TMS9928 */
   TMS9928A_interrupt(0); if (core_gameData->hw.display) TMS9928A_interrupt(1);
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(coreGlobals.solenoids & 0x00000080) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(coreGlobals.solenoids & 0x00000080);
 }
 

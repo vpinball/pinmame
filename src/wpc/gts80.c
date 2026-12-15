@@ -103,6 +103,7 @@ static INTERRUPT_GEN(GTS80_vblank) {
     memcpy(coreGlobals.segments, GTS80locals.segments, sizeof(coreGlobals.segments));
     memset(GTS80locals.segments, 0, sizeof(GTS80locals.segments));
   }
+  // TODO: wired flippers only sampled once per frame, and no ~1 ms periodic interrupt for core_updateWiredFlippers(gameOn & 0x01) (see core.h): check whether a RIOT timer IRQ runs at a fixed rate, rather than adding a timer
   core_updateSw(gameOn & 0x01);
 }
 
@@ -872,7 +873,7 @@ static void GTS80_vidStatus(int strobe, int data) {
   int ii;
   data <<= (strobe-1);
   for (ii = 1; ii < 8; ii++, data >>= 1)
-    coreGlobals.swMatrix[ii] = (coreGlobals.swMatrix[ii] & ~strobe) | (data & strobe);
+    core_setSwBits(ii, (UINT8)strobe, (UINT8)data);
   GTS80locals.buf8212int &= ~strobe; // clear interrupt pin
 }
 

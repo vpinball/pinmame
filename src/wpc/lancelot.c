@@ -56,6 +56,7 @@ static INTERRUPT_GEN(LANCELOT_vblank) {
     coreGlobals.solenoids &= 0xffff0000;
   }
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(17)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(17));
 }
 
@@ -191,14 +192,15 @@ static WRITE_HANDLER(col_w) {
     int i;
     for (i = 0; i < 6; i++) {
       int seg = (5 - i) * 8 + 8 - locals.col;
-      coreGlobals.segments[seg].w = locals.dispData[5 - i];
+      UINT16 val = locals.dispData[5 - i];
       // make up for a silly flaw in code; comma segment is contained in another digit!
       if (seg == 41 || seg == 44 || seg == 47) {
-        locals.comma[(seg - 41) / 3] = coreGlobals.segments[seg].w & 0x80;
-        coreGlobals.segments[seg].w &= 0x7f;
+        locals.comma[(seg - 41) / 3] = val & 0x80;
+        val &= 0x7f;
       } else if (seg == 40 || seg == 43 || seg == 46) {
-        coreGlobals.segments[seg].w |= locals.comma[(seg - 40) / 3];
+        val |= locals.comma[(seg - 40) / 3];
       }
+      coreGlobals.segments[seg].w = val; // one store: hosts poll segments from their own thread
     }
   }
   coreGlobals.solenoids = (coreGlobals.solenoids & 0xfff0ffff) | ((data & 0xf0) << 12);

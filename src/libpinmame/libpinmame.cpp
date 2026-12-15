@@ -1926,7 +1926,7 @@ PINMAMEAPI PINMAME_STATUS PinmameSetMech(const int mechNo, const PinmameMechConf
 		}
 	}
 
-	mech_add((MECH_MAXMECH / 2) + mechNo - 1, &mechInitData);
+	core_host_mech_add((MECH_MAXMECH / 2) + mechNo - 1, &mechInitData);
 
 	return PINMAME_STATUS_OK;
 }

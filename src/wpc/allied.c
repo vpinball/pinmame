@@ -49,6 +49,7 @@ static INTERRUPT_GEN(vblank) {
   memcpy((void*)coreGlobals.lampMatrix, (void*)coreGlobals.tmpLampMatrix, sizeof(coreGlobals.tmpLampMatrix));
   memcpy(coreGlobals.segments, locals.segments, sizeof(coreGlobals.segments));
   coreGlobals.solenoids = locals.solenoids;
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(25)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(25));
 }
 

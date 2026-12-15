@@ -573,19 +573,24 @@ static INTERRUPT_GEN(alvg_vblank) {
   if ((alvglocals.vblankCount % ALVG_SOLSMOOTH) == 0) {
      alvglocals.solenoids = coreGlobals.pulsedSolState;
   }
-  coreGlobals.solenoids = alvglocals.solenoids;
-  if (alvglocals.ssEn) {
-     int ii;
-     coreGlobals.solenoids |= CORE_SOLBIT(CORE_SSFLIPENSOL);
-     /*-- special solenoids updated based on switches --*/
-     for (ii = 0; ii < 6; ii++)
-        if (core_gameData->sxx.ssSw[ii] && core_getSw(core_gameData->sxx.ssSw[ii]))
-           coreGlobals.solenoids |= CORE_SOLBIT(CORE_FIRSTSSSOL + ii);
+  {
+    UINT32 sols = alvglocals.solenoids;
+    if (alvglocals.ssEn) {
+       int ii;
+       sols |= CORE_SOLBIT(CORE_SSFLIPENSOL);
+       /*-- special solenoids updated based on switches --*/
+       for (ii = 0; ii < 6; ii++)
+          if (core_gameData->sxx.ssSw[ii] && core_getSw(core_gameData->sxx.ssSw[ii]))
+             sols |= CORE_SOLBIT(CORE_FIRSTSSSOL + ii);
+    }
+    // One store: hosts poll solenoids from their own thread
+    coreGlobals.solenoids = sols;
   }
 
   /*update leds*/
   coreGlobals.diagnosticLed = (alvglocals.diagnosticLed2<<2) | (alvglocals.diagnosticLed1<<1) | alvglocals.diagnosticLed;
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(27)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(27));	//Flipper Enable Relay
 }
 

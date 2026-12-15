@@ -111,6 +111,7 @@ static void s6_piaIrq(int state) {
 }
 
 static INTERRUPT_GEN(s6_irq) {
+  core_updateWiredFlippers(s6locals.ssEn);
   s6_irqline(1);
 #if defined(LISY_SUPPORT)
  static int count = 0;

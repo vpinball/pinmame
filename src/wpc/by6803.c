@@ -468,6 +468,8 @@ static void by6803_zeroCross(int data) {
   locals.zcCount++;
   if (locals.zcCount >= 50)
     locals.zcCount = 0;
+  if (locals.zcCount % 3 == 0) // ~1 ms
+    core_updateWiredFlippers(core_getSol(19));
 
   // On real zerocross, synchronize core PWM integration AC signal and reset SCR conducting state
   if (locals.zcCount == 0)

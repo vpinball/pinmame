@@ -872,6 +872,7 @@ static INTERRUPT_GEN(spinb_vblank) {
 	SPINBlocals.solenoids = coreGlobals.pulsedSolState;
 	if (SPINBlocals.nmiSeries == 2) coreGlobals.pulsedSolState = 0;
   }
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(SPINBlocals.ssEn) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(SPINBlocals.ssEn);
 }
 

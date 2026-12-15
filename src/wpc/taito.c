@@ -66,6 +66,7 @@ static INTERRUPT_GEN(taito_vblank) {
 	}
 
 	// sol 18 is the play relay
+	// TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(18)) from a ~1 ms periodic interrupt, if any (see core.h)
 	core_updateSw(core_getSol(18));
 }
 
@@ -526,6 +527,7 @@ static INTERRUPT_GEN(taitoz80_vblank) {
   if (z80locals.vblankCount % 4 == 0)
     z80locals.solenoids = 0;
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(17)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(17));
 }
 

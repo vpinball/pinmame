@@ -162,11 +162,12 @@ static INTERRUPT_GEN(se_vblank) {
     if ((selocals.vblankCount % (VBLANK*SE_LAMPSMOOTH)) == 0)
     {
         memcpy((void*)(coreGlobals.lampMatrix+10), (void*)(coreGlobals.tmpLampMatrix+10), sizeof(coreGlobals.tmpLampMatrix)-10);
-        memset((void*)coreGlobals.lampMatrix, 0, 10);
         for (i = 0; i < 10; ++i) {
             int i2;
+            UINT8 lamps = 0; // then one store: hosts poll lampMatrix from their own thread
             for (i2 = 0; i2 < 8; ++i2)
-                coreGlobals.lampMatrix[i] |= selocals.lampstate[i * 8 + i2] > 1 ? (1 << i2) : 0; //!! > 1 related to the magic of VBLANK and SE_LAMPSMOOTH, so that LOTR lamps blink
+                lamps |= selocals.lampstate[i * 8 + i2] > 1 ? (1 << i2) : 0; //!! > 1 related to the magic of VBLANK and SE_LAMPSMOOTH, so that LOTR lamps blink
+            coreGlobals.lampMatrix[i] = lamps;
         }
         memset(selocals.lampstate, 0, sizeof(selocals.lampstate));
     }
@@ -179,18 +180,20 @@ static INTERRUPT_GEN(se_vblank) {
     selocals.flipsol = selocals.flipsolPulse;
   }
   if ((selocals.vblankCount % (VBLANK*SE_SOLSMOOTH)) == 0) {
-    coreGlobals.solenoids = selocals.solenoids;
+    UINT32 sols = selocals.solenoids;
     // Fast flips.   Use Solenoid 15, this is the left flipper solenoid that is
     // unused because it is remapped to VPM flipper constants.
     if (selocals.fastflipaddr > 0 && memory_region(SE_CPUREGION)[selocals.fastflipaddr - 1] > 0) {
-       coreGlobals.solenoids |= 0x4000;
+       sols |= 0x4000;
        core_write_pwm_output(CORE_MODOUT_SOL0 + 15 - 1, 1, 1);
     }
     else
     {
        core_write_pwm_output(CORE_MODOUT_SOL0 + 15 - 1, 1, 0);
     }
-	 selocals.solenoids = coreGlobals.pulsedSolState;
+    // One store: hosts poll solenoids (the fast flip GameOn) from their own thread
+    coreGlobals.solenoids = sols;
+    selocals.solenoids = coreGlobals.pulsedSolState;
 #ifdef PROC_SUPPORT
 		if (coreGlobals.p_rocEn) {
 			static UINT64 lastSol = 0;

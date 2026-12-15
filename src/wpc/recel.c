@@ -100,6 +100,7 @@ static INTERRUPT_GEN(RECEL_vblank) {
   coreGlobals.solenoids = locals.solenoids;
   /*-- the counters' hardwired x1 digit (recel.h, RECEL_SEG_UNITS) --*/
   coreGlobals.segments[RECEL_SEG_UNITS].w = recel_seg7[0];
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

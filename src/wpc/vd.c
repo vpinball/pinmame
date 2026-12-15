@@ -50,6 +50,7 @@ static INTERRUPT_GEN(VD_vblank) {
   /*-- display --*/
   memcpy(coreGlobals.segments, locals.segments, sizeof(locals.segments));
 
+  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(17)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(17));
 }
 

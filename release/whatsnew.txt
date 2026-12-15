@@ -71,6 +71,10 @@ Fixed and extended Sleic emulation (Bike Race, Io Moon, Pin-Ball), including som
 Fixed and extended Cirsa Sport 2000, including more i86 fixes and i8256 emulation
 Fixed and extended Stargame Mephisto, dto.
 Fixed a potential small problem with Bally VideoPins sound emulation
+"Hardwired" flippers (relay-gated, not the newer generation CPU-controlled ones) of WPC before Fliptronics, Williams System 3-11, Data East, Bally MPU-17/MPU-35/6803, Stern MPU-100/200 and Gottlieb System 3
+ are now sampled about every 1 ms instead of once per frame (for hosts that employ TimeFence via VPinMAME & libPinMAME; applies to flipper coil outputs & flipper switches)
+Fixed races between the host & emulation thread: flipper button presses or releases could get lost, a held switch could briefly read open, and polled solenoids/lamps/segments could briefly read off
+ (e.g. fast flip GameOn of WPC/Whitestar, System 11/Data East and Alvin G coils, Whitestar and Spectra lamps); Mech setup (Controller.Mech, PinmameSetMech) and output types (Controller.SolMask 1001+, PinmameSetModOutputType) are now applied on the emulation thread
 Added physical/PWM DMD support to Capcom games (potentially leading to more brightness levels being displayed if the CPU triggers it)
  and improve DMD timing
 Added physical/PWM (dimmed) segment support to System 11 games
@@ -112,6 +116,7 @@ In general, (almost) all DMD/mini-DMD outputs have been moved to the proper phys
 Implemented memory protect logic/coin-door-switch on Sega/Stern WhiteStar games: Previously, the coin door was always considered to be open, but the coin door message doesn't get displayed if the door is already open on boot. It will only display after the door has been closed and then reopened.
 Rewired Striker Xtreme, Playboy and Sharkey's Shootout to use the J2 auxiliary-data latch of 520-5192 (fixes e.g. center and outlane pegs stuck in up position for Sharkey's)
 Fixed trolls in Medieval Madness
+Fixed Hurricane and Party Zone L-x/D-x using the Fliptronic board emulation path (as only Party Zone F-x has one)
 Improved Taito reset/(re-)load behavior (on real machines, it tries to resume the resetted game, PinMAME instead now forces the machine into a stable 'new' state/attract-mode)
 Changed the Taito service keys to match VPX's taito.vbs: 6 Statistics, 7 Test/Reset, 8 Adjustments, 9 Diagnostics, 0 Enter, - Configurations, PgUp box door, PgDn sound test
 Improved sound for Metal Man, and a bit for Jolly Park and Verne's World (in general, slightly more authentic MSM5205 sound)
