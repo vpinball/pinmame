@@ -591,6 +591,9 @@ extern const UINT16 core_ascii2seg16s[]; /* BCD to 16 segment display with split
 
 /*-- Exported Display handling functions--*/
 void core_updateSw(int flipEn);
+#ifdef LIBPINMAME
+void core_updateWiredFlippers(int enabled);
+#endif
 
 /*-- text output functions --*/
 void core_textOut(const char *buf, int length, int x, int y, int color);

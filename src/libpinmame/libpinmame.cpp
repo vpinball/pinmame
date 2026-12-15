@@ -9,7 +9,7 @@
 #include <thread>
 #include <vector>
 #include <algorithm>
-#include <format>
+#include <string>
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
@@ -1518,7 +1518,7 @@ PINMAMEAPI PINMAME_STATUS PinmameRun(const char* const p_name)
 	strncpy(g_szGameName, p_name, sizeof(g_szGameName) - 1);
 	g_szGameName[sizeof(g_szGameName) - 1] = '\0';
 
-	msgLocals.gameId = std::format("pinmame::{}", p_name);
+	msgLocals.gameId = std::string("pinmame::") + p_name;
 
 	OnStateChange(2); // Starting state (in between stopped and started)
 

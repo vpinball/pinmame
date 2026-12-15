@@ -1145,6 +1145,12 @@ static void wpc_pic_w(int data) {
 /  Generate IRQ interrupt
 /--------------------------*/
 static INTERRUPT_GEN(wpc_irq) {
+#if defined(LIBPINMAME) && !defined(PROC_SUPPORT)
+  // Before Fliptronics the buttons drive the coils through the GameOn relay.
+  // Sample that circuit every 1.024 ms, even while CPU interrupts are masked.
+  if (core_gameData->gen & (GEN_WPCALPHA_1 | GEN_WPCALPHA_2 | GEN_WPCDMD))
+    core_updateWiredFlippers(wpc_data[WPC_GILAMPS] & 0x80);
+#endif
   // Only raise line if periodic IRQ is enabled on WPC chip
   if (wpc_data[WPC_ZC_IRQ_ACK] & 0x04)
     cpu_set_irq_line(WPC_CPUNO, M6809_IRQ_LINE, HOLD_LINE);
