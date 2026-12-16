@@ -97,6 +97,14 @@ static constexpr int PINMAME_FILE_TYPE_COUNT = sizeof(_pathTypes) / sizeof(_path
 static_assert(PINMAME_FILE_TYPE_COUNT == PINMAME_FILE_TYPE_HIGHSCORE + 1, "_pathTypes must cover every PINMAME_FILE_TYPE");
 static char* _pathOverrides[PINMAME_FILE_TYPE_COUNT] = {};
 
+// Options the host sets through their own calls (PinmameSetCheat, PinmameSetSolenoidMask(2, ...),
+// PinmameSetTimeFence) rather than through PinmameConfig. PinmameSetConfig() rebuilds options from
+// scratch, so like the paths above they live here and ApplyHostOptions() writes them back, whatever
+// the order of the calls.
+static int _hostCheat = 0;
+static int _hostModSolMask = -1; // last PinmameSetSolenoidMask(2, ...), -1 = never set
+static double _hostTimeFence = 0.0;
+
 typedef struct {
 	PinmameDisplayLayout layout;
 	void* pData;
@@ -359,6 +367,18 @@ static void ApplyPath(const PINMAME_FILE_TYPE fileType)
 		setPath(_pathTypes[fileType].fileType, CopyPath(_pathOverrides[fileType]));
 	else
 		setPath(_pathTypes[fileType].fileType, ComposePath(_p_Config ? _p_Config->vpmPath : "", _pathTypes[fileType].defaultFolder));
+}
+
+/******************************************************
+ * ApplyHostOptions
+ ******************************************************/
+
+static void ApplyHostOptions()
+{
+	options.cheat = _hostCheat;
+	if (_hostModSolMask >= 0)
+		vp_setSolMask(2, _hostModSolMask); // keeps the bit a driver may have forced on
+	vp_setTimeFence(_hostTimeFence); // only acts on a change, so a no-op unless options were just reset
 }
 
 /******************************************************
@@ -1090,6 +1110,9 @@ static int StartGame(const int gameNum)
 
 	const int err = run_game(gameNum);
 
+	// the fence ends with the game (time_fence_exit() clears it): don't bring it back on the next one
+	_hostTimeFence = 0.0;
+
 	core_inputlog_close();
 
 	OnStateChange(0);
@@ -1340,19 +1363,7 @@ PINMAMEAPI void PinmameSetConfig(const PinmameConfig* const p_config)
 
 	libpinmame_log_info("PinmameSetConfig(): sampleRate=%d, vpmPath=%s", _p_Config->sampleRate, _p_Config->vpmPath);
 
-	// The host may call this again before PinmameRun (VPX's plugin does, to turn the sound off when the
-	// table asks for it). Keep what was set in between through the other calls: the cheat flag, the
-	// modulated/physical output mode (SolMask(2)) and the time fence. Losing the output mode made tables
-	// that use physical outputs (UseVPMModSol = 2) read every solenoid as off.
-	const int cheat = options.cheat;
-	const int usemodsol = options.usemodsol;
-	const double time_fence = options.time_fence;
-
 	memset(&options, 0, sizeof(options));
-
-	options.cheat = cheat;
-	options.usemodsol = usemodsol;
-	options.time_fence = time_fence;
 
 	options.samplerate = _p_Config->sampleRate;
 	options.skip_gameinfo = 1;
@@ -1367,6 +1378,10 @@ PINMAMEAPI void PinmameSetConfig(const PinmameConfig* const p_config)
 	setPath(FILETYPE_INPUTLOG, ComposePath(_p_Config->vpmPath, "inp"));
 	setPath(FILETYPE_MEMCARD, ComposePath(_p_Config->vpmPath, "memcard"));
 	setPath(FILETYPE_STATE, ComposePath(_p_Config->vpmPath, "sta"));
+
+	// keeps the options set through their own calls: the host may call this again after them
+	// (VPX's plugin does before PinmameRun, to turn the sound off when the table asks for it)
+	ApplyHostOptions();
 
 	throttle = 1;
 	autoframeskip = 0;
@@ -1427,7 +1442,8 @@ PINMAMEAPI int PinmameGetCheat()
 
 PINMAMEAPI void PinmameSetCheat(const int cheat)
 {
-	options.cheat = cheat;
+	_hostCheat = cheat;
+	ApplyHostOptions();
 }
 
 /******************************************************
@@ -1694,7 +1710,13 @@ PINMAMEAPI uint32_t PinmameGetSolenoidMask(const int low)
 
 PINMAMEAPI void PinmameSetSolenoidMask(const int low, const uint32_t mask)
 {
-	vp_setSolMask(low, mask);
+	if (low == 2)
+	{
+		_hostModSolMask = (int)mask;
+		ApplyHostOptions();
+	}
+	else
+		vp_setSolMask(low, mask);
 }
 
 /******************************************************
@@ -1721,7 +1743,8 @@ PINMAMEAPI void PinmameSetModOutputType(const int output, const int no, const PI
 
 PINMAMEAPI void PinmameSetTimeFence(const double timeInS)
 {
-	vp_setTimeFence(timeInS);
+	_hostTimeFence = timeInS;
+	ApplyHostOptions();
 }
 
 /******************************************************
