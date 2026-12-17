@@ -171,7 +171,9 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	new_stream->ducks_music     = samples[sample_idx].ducks_music;
 	new_stream->ducks_jingle    = samples[sample_idx].ducks_jingle;
 	new_stream->duck_attack_ms  = samples[sample_idx].duck_attack_ms;
-	new_stream->duck_release_ms = samples[sample_idx].duck_release_ms;
+	// a row without DUCK_RELEASE takes the default of altsound.ini (duck_release_ms, 0 by default)
+	new_stream->duck_release_ms = samples[sample_idx].duck_release_set ? samples[sample_idx].duck_release_ms
+	                                                                   : getDuckReleaseMs();
 	new_stream->duck_hold_ms    = samples[sample_idx].duck_hold_ms;
 
 	const int sample_channel = samples[sample_idx].channel;

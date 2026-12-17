@@ -148,6 +148,7 @@ typedef struct _altsound_sample_info {
 	bool ducks_jingle = false;
 	unsigned int duck_attack_ms = 0;  // DUCK_ATTACK: ramp to the ducked volume when the sample starts
 	unsigned int duck_release_ms = 0; // DUCK_RELEASE: ramp back when it ends or is stopped
+	bool duck_release_set = false;    // DUCK_RELEASE given: otherwise duck_release_ms of altsound.ini applies
 	unsigned int duck_hold_ms = 0;    // DUCK_HOLD: ducks only this long after its start, 0 = while it plays
 } AltsoundSampleInfo;
 

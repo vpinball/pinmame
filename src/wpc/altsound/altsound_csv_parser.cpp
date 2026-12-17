@@ -356,6 +356,7 @@ void AltsoundCsvParser::parseOptionalField(const string& column, const string& v
 	}
 	else if (column == "DUCK_RELEASE") {
 		entry.duck_release_ms = static_cast<unsigned int>(std::stoul(value));
+		entry.duck_release_set = true;
 	}
 	else if (column == "DUCK_HOLD") {
 		entry.duck_hold_ms = static_cast<unsigned int>(std::stoul(value));

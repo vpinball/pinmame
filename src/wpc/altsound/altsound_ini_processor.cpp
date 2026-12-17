@@ -122,6 +122,25 @@ bool AltsoundIniProcessor::parse_altsound_ini(const string& path_in)
 	use_loop_points = (loop_points == "1");
 	ALT_INFO(0, "Parsed \"use_loop_points\": %s", use_loop_points ? "true" : "false");
 
+	// get the default duck release time
+	string duck_release_str;
+	inipp::get_value(ini.sections["system"], "duck_release_ms", duck_release_str);
+	try {
+		if (!duck_release_str.empty()) {
+			const int val = std::stoi(duck_release_str);
+			duck_release_ms = clamp(val, 0, 10000);
+			ALT_INFO(0, "Parsed \"duck_release_ms\": %d", duck_release_ms);
+		}
+	}
+	catch (const std::invalid_argument&) {
+		ALT_ERROR(0, "Invalid number format while parsing duck_release_ms value: %s\n", duck_release_str.c_str());
+		return false;
+	}
+	catch (const std::out_of_range&) {
+		ALT_ERROR(0, "Number out of range while parsing duck_release_ms value: %s\n", duck_release_str.c_str());
+		return false;
+	}
+
 	// get AltSound format type
 	inipp::get_value(ini.sections["format"], "format", altsound_format);
 	altsound_format = normalizeString(altsound_format);
@@ -628,6 +647,14 @@ bool AltsoundIniProcessor::create_altsound_ini(const std::string& path_in)
 		";                     repeats only the loop, like an intro + loop music on the\n"
 		";                     real sound board. Samples without loop points loop as a\n"
 		";                     whole file. This feature is turned off by default\n"
+		";\n"
+		"; duck_release_ms   : when a sample that ducks other samples ends, their volume\n"
+		";                     comes back over this many milliseconds instead of at\n"
+		";                     once (many sound boards fade the music back in over\n"
+		";                     about 150 ms). In the AltSound format it is the default\n"
+		";                     for the rows that leave DUCK_RELEASE empty; in G-Sound\n"
+		";                     it applies to all ducking. 0, the default, restores the\n"
+		";                     volume at once\n"
 		"; ----------------------------------------------------------------------------\n"
 		"\n"
 		"[system]\n"
@@ -636,6 +663,7 @@ bool AltsoundIniProcessor::create_altsound_ini(const std::string& path_in)
 		"rom_volume_ctrl = 1\n"
 		"cmd_skip_count = 0\n"
 		"use_loop_points = 0\n"
+		"duck_release_ms = 0\n"
 		"\n"
 		"; ----------------------------------------------------------------------------\n"
 		"; There are three supported AltSound formats:\n"
