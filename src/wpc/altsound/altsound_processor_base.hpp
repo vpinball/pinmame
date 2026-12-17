@@ -103,6 +103,11 @@ protected: // functions
 	// find available sound channel for sample playback
 	static bool findFreeChannel(unsigned int& channel_out);
 
+	// whether the stream is still tracked in channel_stream[] (io_mutex must be held). A stream end
+	// callback is queued on the audio thread and runs later, when the stream may have been stopped
+	// and freed meanwhile (its AltsoundStreamInfo deleted)
+	static bool isTrackedStream(const AltsoundStreamInfo* stream, unsigned int hstream);
+
 	// set volume on provided stream
 	static bool setStreamVolume(unsigned int stream_in, const float vol_in);
 

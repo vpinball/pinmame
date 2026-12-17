@@ -584,6 +584,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::jingle_callback(unsigned int handle, un
 	unsigned int hstream_in = channel;
 	const AltsoundStreamInfo* stream_inst = static_cast<AltsoundStreamInfo*>(user);
 
+	// The stream may have been stopped (and its info deleted) after it ended and before this
+	// callback got the mutex: nothing left to do then
+	if (!isTrackedStream(stream_inst, hstream_in)) {
+		ALT_INFO(0, "JINGLE stream(%u) was already stopped", hstream_in);
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::jingle_callback()");
+		return;
+	}
+
 	// DAR@20230621
 	// The following is not strictly necessary, but I'm keeping it here until
 	// I'm comfortable these situations don't/can't happen
@@ -599,6 +609,7 @@ void ALTSOUNDCALLBACK AltsoundProcessor::jingle_callback(unsigned int handle, un
 
 	unsigned int inst_hstream = stream_inst->hstream;
 	const unsigned int inst_ch_idx = stream_inst->channel_idx;
+	const bool paused_music = stream_inst->ducking < 0.0f; // stream_inst is deleted with the stream below
 
 	ALT_INFO(0, "JINGLE stream(%u) finished on ch(%02d)", inst_hstream, inst_ch_idx);
 
@@ -627,7 +638,7 @@ void ALTSOUNDCALLBACK AltsoundProcessor::jingle_callback(unsigned int handle, un
 		// DAR@20230622
 		// This is a kludgy way to make sure we only resume paused playback
 		// when the stream that paused it ends
-		if (stream_inst->ducking < 0.0f && MiniAudio_ChannelIsActive(mus_hstream) == MINIAUDIO_ACTIVE_PAUSED) {
+		if (paused_music && MiniAudio_ChannelIsActive(mus_hstream) == MINIAUDIO_ACTIVE_PAUSED) {
 			ALT_INFO(0, "Resuming MUSIC playback");
 
 			if (!MiniAudio_ChannelPlay(mus_hstream, false)) {
@@ -656,6 +667,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::sfx_callback(unsigned int handle, unsig
 
 	unsigned int hstream_in = channel;
 	const AltsoundStreamInfo* stream_inst = static_cast<AltsoundStreamInfo*>(user);
+
+	// The stream may have been stopped (and its info deleted) after it ended and before this
+	// callback got the mutex: nothing left to do then
+	if (!isTrackedStream(stream_inst, hstream_in)) {
+		ALT_INFO(0, "SFX stream(%u) was already stopped", hstream_in);
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::sfx_callback()");
+		return;
+	}
 
 	// DAR@20230621
 	// The following is not strictly necessary, but I'm keeping it here until
@@ -714,6 +735,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::music_callback(unsigned int handle, uns
 
 	unsigned int hstream_in = channel;
 	const AltsoundStreamInfo* stream_inst = static_cast<AltsoundStreamInfo*>(user);
+
+	// The stream may have been stopped (and its info deleted) after it ended and before this
+	// callback got the mutex: nothing left to do then
+	if (!isTrackedStream(stream_inst, hstream_in)) {
+		ALT_INFO(0, "MUSIC stream(%u) was already stopped", hstream_in);
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::music_callback()");
+		return;
+	}
 
 	// DAR@20230621
 	// The following is not strictly necessary, but I'm keeping it here until

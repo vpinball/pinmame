@@ -180,6 +180,19 @@ bool AltsoundProcessorBase::findFreeChannel(unsigned int& channel_out)
 
 // ----------------------------------------------------------------------------
 
+bool AltsoundProcessorBase::isTrackedStream(const AltsoundStreamInfo* stream, unsigned int hstream)
+{
+	// compares the pointer and the stream handle (handles are never reused), so that a new
+	// AltsoundStreamInfo allocated at the same address is not taken for the freed one
+	for (const auto tracked : channel_stream) {
+		if (tracked && tracked == stream && tracked->hstream == hstream)
+			return true;
+	}
+	return false;
+}
+
+// ----------------------------------------------------------------------------
+
 bool AltsoundProcessorBase::setStreamVolume(unsigned int stream_in, const float vol_in)
 {
 	ALT_DEBUG(0, "BEGIN: AltsoundProcessorBase::setVolume()");
