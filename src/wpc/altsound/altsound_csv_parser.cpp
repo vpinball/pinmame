@@ -210,8 +210,20 @@ bool AltsoundCsvParser::parse(std::vector<AltsoundSampleInfo>& samples_out)
 
 			// optional columns, by header name
 			for (size_t col = 8; std::getline(ss, field, ','); ++col) {
-				if (col < columns.size())
-					parseOptionalField(columns[col], trim(field), entry);
+				if (col < columns.size()) {
+					// an invalid optional value is ignored, not a reason to reject the pack
+					try {
+						parseOptionalField(columns[col], trim(field), entry);
+					}
+					catch (const std::exception&) {
+						ALT_WARNING(0, "Sample ID 0x%04X: invalid %s value: %s", entry.id, columns[col].c_str(), trim(field).c_str());
+					}
+				}
+			}
+
+			if (entry.loop_end != 0 && entry.loop_end <= entry.loop_start) {
+				ALT_WARNING(0, "Sample ID 0x%04X: LOOP_END must come after LOOP_START, loop points ignored", entry.id);
+				entry.loop_start = entry.loop_end = 0;
 			}
 
 			if (entry.fname.empty() && !entry.stop && !entry.stops.any()) {
@@ -227,6 +239,8 @@ bool AltsoundCsvParser::parse(std::vector<AltsoundSampleInfo>& samples_out)
 						 << ", GAIN = " << std::fixed << std::setprecision(2) << entry.gain
 						 << ", LOOP = " << entry.loop
 						 << ", GROUP = " << entry.group
+						 << ", LOOP_START = " << entry.loop_start
+						 << ", LOOP_END = " << entry.loop_end
 						 << ", NAME = " << entry.name
 						 << ", FNAME = " << entry.fname;
 
@@ -310,6 +324,41 @@ void AltsoundCsvParser::parseOptionalField(const string& column, const string& v
 				ALT_WARNING(1, "Unknown STOPS value: %s", token.c_str());
 			}
 		}
+	}
+	else if (column == "LOOP_START" || column == "LOOP_END") {
+		// in frames of the sample file, so a loop can be cut sample-exact (an intro plays once, then
+		// the body repeats). Only used for looping samples (LOOP = 100)
+		const unsigned long long frame = std::stoull(value);
+		if (column == "LOOP_START")
+			entry.loop_start = frame;
+		else
+			entry.loop_end = frame;
+	}
+	else if (column == "DUCKS") {
+		// music and/or jingle, separated by '|' or blanks
+		string tokens = value;
+		std::replace(tokens.begin(), tokens.end(), '|', ' ');
+		std::stringstream ts(tokens);
+		string token;
+		entry.ducks_music = entry.ducks_jingle = false;
+		while (ts >> token) {
+			token = toLowerCase(token);
+			if (token == "music")
+				entry.ducks_music = true;
+			else if (token == "jingle")
+				entry.ducks_jingle = true;
+			else
+				ALT_WARNING(1, "Unknown DUCKS value: %s", token.c_str());
+		}
+	}
+	else if (column == "DUCK_ATTACK") {
+		entry.duck_attack_ms = static_cast<unsigned int>(std::stoul(value));
+	}
+	else if (column == "DUCK_RELEASE") {
+		entry.duck_release_ms = static_cast<unsigned int>(std::stoul(value));
+	}
+	else if (column == "DUCK_HOLD") {
+		entry.duck_hold_ms = static_cast<unsigned int>(std::stoul(value));
 	}
 	else {
 		ALT_DEBUG(1, "Ignoring unknown column: %s", column.c_str());

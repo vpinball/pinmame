@@ -30,6 +30,8 @@
 #include <unordered_map>
 #include <vector>
 #include <string>
+#include <chrono>
+#include <cstdint>
 
 #define MINIAUDIO_NO_STREAM 0
 #define ALT_MAX_CHANNELS 16
@@ -65,6 +67,20 @@ struct _stream_info {
 	bool loop = false;
 	float gain = 1.0f;
 	int group = 0; // exclusive group of an SFX stream (altsound.csv GROUP), 0 = none
+	uint64_t loop_start = 0; // loop points in frames of the sample file (altsound.csv LOOP_START / LOOP_END)
+	uint64_t loop_end = 0;   // 0 = end of the file
+	bool ducks_music = true;   // DUCK applies to the music (altsound.csv DUCKS)
+	bool ducks_jingle = false; // DUCK applies to the jingle
+	unsigned int duck_attack_ms = 0;  // ramp to the ducked volume when this stream starts (DUCK_ATTACK)
+	unsigned int duck_release_ms = 0; // ramp back when it ends or is stopped (DUCK_RELEASE)
+	unsigned int duck_hold_ms = 0;    // ducks only this long after its start, 0 = while it plays (DUCK_HOLD)
+	std::chrono::steady_clock::time_point started; // when it started playing
+	bool duck_expired = false;        // DUCK_HOLD has passed: no longer ducks
+	// ducking of this stream by the others (music and jingle): the level its volume is ramped to,
+	// and the release time of the stream that sets it
+	bool duck_applied = false;
+	float duck_level = 1.0f;
+	unsigned int duck_level_release_ms = 0;
 };
 
 enum AltsoundSampleType {
@@ -126,6 +142,13 @@ typedef struct _altsound_sample_info {
 	// optional altsound.csv columns after FNAME (see README)
 	int group = 0;       // GROUP: exclusive group of a channel -1 sample, 0 = none
 	AltsoundStops stops; // STOPS: streams stopped when the command arrives
+	uint64_t loop_start = 0; // LOOP_START: frame (of the file) where a looping sample repeats from
+	uint64_t loop_end = 0;   // LOOP_END: frame where it jumps back to LOOP_START, 0 = end of the file
+	bool ducks_music = true;          // DUCKS: what DUCK applies to (music, jingle)
+	bool ducks_jingle = false;
+	unsigned int duck_attack_ms = 0;  // DUCK_ATTACK: ramp to the ducked volume when the sample starts
+	unsigned int duck_release_ms = 0; // DUCK_RELEASE: ramp back when it ends or is stopped
+	unsigned int duck_hold_ms = 0;    // DUCK_HOLD: ducks only this long after its start, 0 = while it plays
 } AltsoundSampleInfo;
 
 // DAR_TODO do we need "duck" here?
