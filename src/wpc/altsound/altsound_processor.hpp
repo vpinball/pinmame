@@ -73,6 +73,12 @@ private: // functions
 	// get lowest ducking value of all active streams
 	static float getMinDucking();
 
+	// set the music volume from the ducking of all active streams
+	static void updateDucking();
+
+	// stop the streams of a STOPS column / exclusive group (io_mutex must be held)
+	void applyStops(const AltsoundStops& stops);
+
 	// process music commands
 	bool process_music(AltsoundStreamInfo* stream_out);
 
