@@ -28,6 +28,7 @@ extern std::mutex io_mutex;
 // initialize static data members
 float AltsoundProcessorBase::global_vol = 1.0f;
 float AltsoundProcessorBase::master_vol = 1.0f;
+bool AltsoundProcessorBase::stack_ducking = false;
 std::unordered_map<unsigned int, float> AltsoundProcessorBase::stream_vol;
 
 // reference to sound command recording status

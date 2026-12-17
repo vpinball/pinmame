@@ -81,6 +81,8 @@ struct _stream_info {
 	bool duck_applied = false;
 	float duck_level = 1.0f;
 	unsigned int duck_level_release_ms = 0;
+	// with stack_ducking: the streams that duck this one (hstream, their DUCK_RELEASE)
+	std::vector<std::pair<unsigned int, unsigned int>> duck_by;
 };
 
 enum AltsoundSampleType {

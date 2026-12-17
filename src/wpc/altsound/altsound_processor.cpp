@@ -811,6 +811,11 @@ void AltsoundProcessor::duckStream(AltsoundStreamInfo* target, const bool music)
 {
 	ALT_INFO(0, "Adjusting %s volume", music ? "MUSIC" : "JINGLE");
 
+	if (stackingDucks()) {
+		duckStreamStacked(target, music);
+		return;
+	}
+
 	const AltsoundStreamInfo* by = nullptr;
 	const float level = getMinDucking(target, music, by);
 	ALT_INFO(0, "Min ducking value: %.02f", level);
@@ -835,6 +840,57 @@ void AltsoundProcessor::duckStream(AltsoundStreamInfo* target, const bool music)
 	target->duck_applied = true;
 	target->duck_level = level;
 	target->duck_level_release_ms = by ? by->duck_release_ms : 0;
+}
+
+// ---------------------------------------------------------------------------
+
+void AltsoundProcessor::duckStreamStacked(AltsoundStreamInfo* target, const bool music)
+{
+	// The ducks of all the streams that duck the target multiply (they add up in dB). The level
+	// goes down over the longest DUCK_ATTACK of the streams that start ducking it, and back up
+	// over the longest DUCK_RELEASE of the streams that stop
+	std::vector<const AltsoundStreamInfo*> by;
+	const float level = getStackedDucking(target, music, by);
+	ALT_INFO(0, "Stacked ducking value: %.02f", level);
+
+	std::vector<std::pair<unsigned int, unsigned int>> duck_by;
+	unsigned int attack_ms = 0;
+	for (const auto stream : by) {
+		duck_by.emplace_back(stream->hstream, stream->duck_release_ms);
+		const bool was_ducking = std::any_of(target->duck_by.begin(), target->duck_by.end(),
+			[stream](const auto& d) { return d.first == stream->hstream; });
+		if (!was_ducking)
+			attack_ms = std::max(attack_ms, stream->duck_attack_ms);
+	}
+
+	unsigned int release_ms = 0;
+	for (const auto& d : target->duck_by) {
+		const bool still_ducking = std::any_of(duck_by.begin(), duck_by.end(),
+			[&d](const auto& n) { return n.first == d.first; });
+		if (!still_ducking)
+			release_ms = std::max(release_ms, d.second);
+	}
+	target->duck_by = std::move(duck_by);
+
+	if (target->duck_applied && level == target->duck_level)
+		return;
+
+	unsigned int ramp_ms = 0;
+	if (!target->duck_applied)
+		ramp_ms = 0; // a new stream starts at the ducked level
+	else if (level < target->duck_level)
+		ramp_ms = attack_ms;
+	else
+		ramp_ms = release_ms;
+
+	if (!MiniAudio_ChannelSetFade(target->hstream, level, ramp_ms)) {
+		ALT_ERROR(0, "FAILED MiniAudio_ChannelSetFade(%u): %s", target->hstream, get_miniaudio_err());
+		return;
+	}
+	ALT_INFO(0, "Ducking stream(%u) to %.02f over %u ms", target->hstream, level, ramp_ms);
+
+	target->duck_applied = true;
+	target->duck_level = level;
 }
 
 // ---------------------------------------------------------------------------
@@ -967,4 +1023,27 @@ float AltsoundProcessor::getMinDucking(const AltsoundStreamInfo* target, const b
 	OUTDENT;
 	ALT_DEBUG(0, "END: AltsoundProcessor::getMinDucking()");
 	return min_ducking;
+}
+
+// ---------------------------------------------------------------------------
+
+float AltsoundProcessor::getStackedDucking(const AltsoundStreamInfo* target, const bool music, std::vector<const AltsoundStreamInfo*>& by)
+{
+	float ducking = 1.0f;
+	by.clear();
+
+	for (const auto stream : channel_stream) {
+		if (!stream || stream == target || stream->duck_expired || !(music ? stream->ducks_music : stream->ducks_jingle))
+			continue;
+
+		// a jingle with DUCK < 0 pauses the music instead (see getMinDucking), and DUCK 100 does nothing
+		if (stream->ducking < 0.0f || stream->ducking >= 1.0f)
+			continue;
+
+		ducking *= stream->ducking;
+		by.push_back(stream);
+	}
+
+	ALT_INFO(0, "Stacked ducking of %d active streams: %.2f", (int)by.size(), ducking);
+	return ducking;
 }

@@ -29,6 +29,8 @@ Version 3.7 (XX XXth, 2026) - ""
     LOOP_START/LOOP_END (loop points of the row, in frames of the file, they win over the file's own), DUCKS (what DUCK lowers: music, jingle or both),
     DUCK_ATTACK/DUCK_RELEASE (ms to ramp the ducking down and back) and DUCK_HOLD (the ducking ends this many ms after the sample starts)
   - A row with an empty FNAME (or '-') is a control row: it plays nothing and only stops what STOPS (or STOP = 1) names. Before, such a row made the whole pack fail to load
+  - Optional stacking of overlapping ducks: with stack_ducking = 1 in the [system] section of altsound.ini (new key, 0 if missing), the DUCK values of the samples
+    that duck the same sample at the same time are multiplied (they add up in dB, as on a DCS board) instead of keeping only the lowest one
 
 - Fix script dialog API/UI for non-standard DPI values
 

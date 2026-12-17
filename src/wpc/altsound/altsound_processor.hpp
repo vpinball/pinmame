@@ -77,6 +77,13 @@ private: // functions
 	// jingle, except the target stream itself; by = the stream that sets it, if any
 	static float getMinDucking(const AltsoundStreamInfo* target, const bool music, const AltsoundStreamInfo*& by);
 
+	// with stack_ducking: product of the ducking values of the active streams that duck the music
+	// (music = true) or the jingle, except the target stream itself; by = those streams
+	static float getStackedDucking(const AltsoundStreamInfo* target, const bool music, std::vector<const AltsoundStreamInfo*>& by);
+
+	// with stack_ducking: ramp the target stream to the product of its ducks
+	static void duckStreamStacked(AltsoundStreamInfo* target, const bool music);
+
 	// duck the music and the jingle by the active streams (io_mutex must be held)
 	static void updateDucking();
 
