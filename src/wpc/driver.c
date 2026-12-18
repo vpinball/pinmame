@@ -3043,7 +3043,7 @@ DRIVER(t2,l82)          //                  Terminator 2: Judgment Day (L-82) Ha
 DRIVER(t2,l83)          //          06/22   Terminator 2: Judgment Day (L-83) Profanity and bugfixes/MOD and LED Ghost Fix
 DRIVER(t2,l84)          //          05/23   Terminator 2: Judgment Day (L-84) Profanity and bugfixes/MOD and LED Ghost Fix
 DRIVER(t2,l8f)          //          12/26   Terminator 2: Judgment Day (L-8F) bugfix MOD
-DRIVER(t2,l9)           //          12/26   Terminator 2: Judgment Day (L-9 B1) Profanity and bugfix MOD
+DRIVER(t2,l9)           //          12/26   Terminator 2: Judgment Day (L-83/9 B1) Profanity and bugfix MOD
 DRIVER(t2,p2f)          //          12/91 W Terminator 2: Judgment Day (Profanity Speech version)
 DRIVER(t2,p2g)          //                  Terminator 2: Judgment Day (Profanity Speech version) LED Ghost Fix
 DRIVER(t2,f19)          //          ??/??   Terminator 2: Judgment Day (FreeWPC 0.19)

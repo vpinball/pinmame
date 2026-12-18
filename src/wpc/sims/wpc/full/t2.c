@@ -665,8 +665,8 @@ CORE_CLONEDEF(t2,l81,l8,"Terminator 2: Judgment Day (L-81 Attract Sound patch)",
 CORE_CLONEDEF(t2,l82,l8,"Terminator 2: Judgment Day (L-82 Attract Score patch)",1991,"Williams",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,l83,l8,"Terminator 2: Judgment Day (L-83 Profanity, bugfix/MOD, LED Ghost Fix)",2022,"Williams/MOD",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,l84,l8,"Terminator 2: Judgment Day (L-84 Profanity, bugfix/MOD, LED Ghost Fix)",2023,"Williams/MOD",wpc_mDMDS,0)
-CORE_CLONEDEF(t2,l8f,l8,"Terminator 2: Judgment Day (L-8F bugfix MOD)",2026,"Williams/myPinballs",wpc_mDMDS,0) // L-8 plus the first three L-9 fixes (mypinballs.com/new/wpc.jsp)
-CORE_CLONEDEF(t2,l9,l8,"Terminator 2: Judgment Day (L-9 B1 Profanity, bugfix MOD)",2026,"Williams/myPinballs",wpc_mDMDS,0) // based on L-8.3: fixes target bank double count, gun miss in multiball, lock in last 2s of jackpot timer, drop target vs. ball search (mypinballs.com/new/wpc.jsp)
+CORE_CLONEDEF(t2,l8f,l8,"Terminator 2: Judgment Day (L-8F bugfix MOD)",2026,"Williams/myPinballs",wpc_mDMDS,0) // L-8 plus the first three L-83/9 fixes (mypinballs.com/new/wpc.jsp)
+CORE_CLONEDEF(t2,l9,l8,"Terminator 2: Judgment Day (L-83/9 B1 Profanity, bugfix MOD)",2026,"Williams/myPinballs",wpc_mDMDS,0) // based on L-8.3: fixes target bank double count, gun miss in multiball, lock in last 2s of jackpot timer, drop target vs. ball search (mypinballs.com/new/wpc.jsp)
 CORE_CLONEDEF(t2,l6,l8,"Terminator 2: Judgment Day (L-6)",1991,"Williams",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,d6,l8,"Terminator 2: Judgment Day (D-6 LED Ghost Fix)",1991,"Williams",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,p2f,l8,"Terminator 2: Judgment Day (P-2F Profanity)",1991,"Williams",wpc_mDMDS,0) // Prototype ?? Software rev. 2.09 matches L-6, named 'Home 1.0'
