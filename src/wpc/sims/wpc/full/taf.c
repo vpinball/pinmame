@@ -491,6 +491,10 @@ WPC_ROMSTART(tafg,h3,"cpu-u6h3.rom",0x80000,CRC(2fe97098) SHA1(59767fce189385af1
 WPCS_SOUNDROM84x("ag_u18_s.l1",CRC(02e824a9) SHA1(ed8aa5161ea6c12cc9e646939290d848408a59a3),
                  "ag_u15_s.l1",CRC(b8c88c75) SHA1(b2b88e5192eb817ae60ab1f306e932d8bae3fbba))
 WPC_ROMEND
+WPC_ROMSTART(tafg,h4,"addams_gold_h4_b5.rom",0x80000,CRC(04d2c4a7) SHA1(b979f3d0be7914f456916773e42b7c7d083680db))
+WPCS_SOUNDROM84x("ag_u18_s.l1",CRC(02e824a9) SHA1(ed8aa5161ea6c12cc9e646939290d848408a59a3),
+                 "ag_u15_s.l1",CRC(b8c88c75) SHA1(b2b88e5192eb817ae60ab1f306e932d8bae3fbba))
+WPC_ROMEND
 WPC_ROMSTART(tafg,i3,"cpu-u6i3.rom",0x80000,CRC(0a67c337) SHA1(d038de8b2a0eca04c812d46ba4873b2064fb5fdb))
 WPCS_SOUNDROM84x("ag_u18_s.l1",CRC(02e824a9) SHA1(ed8aa5161ea6c12cc9e646939290d848408a59a3),
                  "ag_u15_s.l1",CRC(b8c88c75) SHA1(b2b88e5192eb817ae60ab1f306e932d8bae3fbba))
@@ -557,6 +561,7 @@ CORE_CLONEDEF(taf,i4bs,l5, "Addams Family, The (I-4 LED Ghost Fix + Ballsaver MO
 CORE_GAMEDEF(tafg,lx3,      "Addams Family Special Collectors Edition / Gold, The (LX-3)",1994,"Bally",wpc_mFliptronS,0)
 CORE_CLONEDEF(tafg,dx3,lx3, "Addams Family Special Collectors Edition / Gold, The (DX-3 LED Ghost Fix)",1994,"Bally",wpc_mFliptronS,0)
 CORE_CLONEDEF(tafg,h3,lx3,  "Addams Family Special Collectors Edition / Gold, The (H-3)",1994,"Bally",wpc_mFliptronS,0) // is it actually newer than LX-3/LA-3? (but only change apparently is 'Does not display "Free Play" when set to Free Play mode' -> needs verification), or is it just a MOD? The OS version definetly is the newest one, both for TAF and TAFG, so this should be really the most up-to-date overall
+CORE_CLONEDEF(tafg,h4,lx3,  "Addams Family Special Collectors Edition / Gold, The (H-4 B5 MOD)",2026,"Bally/myPinballs",wpc_mFliptronS,0) // based on H-3: ball save (adj. 37), Seance save (adj. 38), TOURNAMENT PLAY also fixes Cousin It's hidden items, new attract lamps (mypinballs.com/new/wpc.jsp)
 CORE_CLONEDEF(tafg,i3,lx3,  "Addams Family Special Collectors Edition / Gold, The (I-3 LED Ghost Fix)",1994,"Bally",wpc_mFliptronS,0)
 CORE_CLONEDEF(tafg,i3bs,lx3,"Addams Family Special Collectors Edition / Gold, The (I-3 LED Ghost Fix + Ballsaver MOD)",2026,"Bally / RedBall",wpc_mFliptronS,0) // patch of TAFG H-3 to add a ball saver feature, which can be configured via Adjustment A.2 (setting 36). It also includes the "No Ghosting" patch
 CORE_CLONEDEF(tafg,la2,lx3, "Addams Family Special Collectors Edition / Gold, The (LA-2)",1994,"Bally",wpc_mFliptronS,0)

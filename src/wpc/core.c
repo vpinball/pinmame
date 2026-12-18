@@ -4421,7 +4421,7 @@ static float* core_dmd_compute_pwm(const core_tLCDLayout* layout, unsigned int *
          UINT32* __restrict line = dmd_state->tempFIRBuffer;
          const int width_remaining = dmd_state->width & 7;
          const int rev_byte = dmd_state->revByte; // first dot in bit 0, else in bit 7
-         // Each dot adds the weight masked by its bit, so no bit-test, to aid loops vectorization
+         // Each dot adds the weight masked by its bit, so no branch, to aid loop vectorization
          if (width_remaining == 0) {
             const int n = dmd_state->rawFrameSize;
             if (rev_byte) {
