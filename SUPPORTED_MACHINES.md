@@ -335,7 +335,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Red Baron                                      | 1985 | Barni                  | Alphanumeric | `redbaron`                                           |             |       |
 | Robot                                          | 1985 | Zaccaria               | Alphanumeric | `robot`, `robotf`, `robotffp` + 5 more               |             |       |
 | Rock                                           | 1985 | Gottlieb               | Alphanumeric | `rock`, `rockfp`, `rockg` + 7 more                   |             |       |
-| Sorcerer                                       | 1985 | Williams               | Alphanumeric | `sorcr_l1`, `sorcr_l2`                               |             |       |
+| Sorcerer                                       | 1985 | Williams               | Alphanumeric | `sorcr_l1`, `sorcr_l2`, `sorcr_l3`                   |             |       |
 | Star Fire                                      | 1985 | Playmatic              | Alphanumeric | `starfira`, `starfire`                               |             |       |
 | Tag-Team Pinball                               | 1985 | Gottlieb               | Alphanumeric | `tagteam`, `tagteam2`, `tagteamg` + 3 more           |             |       |
 | Trailer                                        | 1985 | Playmatic              | Alphanumeric | `trailer`                                            |             |       |
@@ -424,7 +424,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Secret Service                                 | 1988 | Data East              | Alphanumeric | `ssvc_a26`, `ssvc_a42`, `ssvc_b26` + 1 more          |             |       |
 | Swords of Fury                                 | 1988 | Williams               | Alphanumeric | `swrds_l1`, `swrds_l2`, `swrds_lg2` + 2 more         |             |       |
 | Taxi                                           | 1988 | Williams               | Alphanumeric | `taxi_l3`, `taxi_l4`, `taxi_lg1` + 4 more            |             |       |
-| Time Machine                                   | 1988 | Data East              | Alphanumeric | `tmac_a18`, `tmac_a24`, `tmac_g18` + 2 more          |             |       |
+| Time Machine                                   | 1988 | Data East              | Alphanumeric | `tmac_a18`, `tmac_a24`, `tmac_g18` + 3 more          |             |       |
 | Torpedo Alley                                  | 1988 | Data East              | Alphanumeric | `torp_a16`, `torp_e21`                               |             |       |
 | Truck Stop                                     | 1988 | Bally                  | Alphanumeric | `trucksp2`, `trucksp3`                               |             |       |
 | TX-Sector                                      | 1988 | Gottlieb               | Alphanumeric | `txsecffp`, `txsecgfp`, `txsectfp` + 3 more          |             |       |
@@ -444,11 +444,11 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Motor Show                                     | 1989 | Mr Game                | CGA          | `motrshow`, `motrshwa`                               |             |       |
 | Mousin' Around!                                | 1989 | Bally                  | Alphanumeric | `mousn_l1`, `mousn_l4`, `mousn_lu` + 1 more          |             |       |
 | Night Moves                                    | 1989 | International          | Alphanumeric | `nmoves`, `nmovesfp`                                 |             |       |
-| Playboy 35th Anniversary                       | 1989 | Data East              | Alphanumeric | `play_a24`                                           |             |       |
+| Playboy 35th Anniversary                       | 1989 | Data East              | Alphanumeric | `play_a24`, `play_a25c`                              |             |       |
 | Police Force                                   | 1989 | Williams               | Alphanumeric | `polic_g4`, `polic_l2`, `polic_l3` + 3 more          |             |       |
 | Robocop                                        | 1989 | Data East              | Alphanumeric | `robo_a29`, `robo_a30`, `robo_a34`                   |             |       |
 | Transporter the Rescue                         | 1989 | Bally                  | Alphanumeric | `tsptr_l1`, `tsptr_l3`, `tsptr_lu3` + 3 more         |             |       |
-| Back to the Future                             | 1990 | Data East              | Alphanumeric | `bttf_a20`, `bttf_a21`, `bttf_a27` + 2 more          |             |       |
+| Back to the Future                             | 1990 | Data East              | Alphanumeric | `bttf_a20`, `bttf_a21`, `bttf_a27` + 3 more          |             |       |
 | Bugs Bunny's Birthday Ball                     | 1990 | Bally                  | Alphanumeric | `bbnny_l2`, `bbnny_lg`, `bbnny_lu`                   |             |       |
 | Deadly Weapon                                  | 1990 | Gottlieb               | Alphanumeric | `deadweap`                                           |             |       |
 | Diner                                          | 1990 | Williams               | Alphanumeric | `diner_p0`, `diner_f2`, `diner_g2` + 5 more          |             |       |
@@ -456,14 +456,14 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Funhouse                                       | 1990 | Williams               | Alphanumeric | `fh_d3`, `fh_l2`, `fh_l3` + 14 more                  | full        |       |
 | King Kong                                      | 1990 | Data East              | Alphanumeric | `kiko_a10`, `kkongltd`                               |             |       |
 | Mundial 90 / Flip-VI                           | 1990 | Inder                  | LCD          | `mundiafp`, `mundial`                                |             |       |
-| Phantom of the Opera                           | 1990 | Data East              | Alphanumeric | `poto_a29`, `poto_a31`, `poto_a32`                   |             |       |
+| Phantom of the Opera                           | 1990 | Data East              | Alphanumeric | `poto_a29`, `poto_a31`, `poto_a32` + 1 more          |             |       |
 | Pool Sharks                                    | 1990 | Bally                  | Alphanumeric | `pool_l5`, `pool_p7`, `pool_l6` + 3 more             |             |       |
 | Radical!                                       | 1990 | Bally                  | Alphanumeric | `radcl_g1`, `radcl_l1`, `radcl_p3` + 1 more          |             |       |
 | Riverboat Gambler                              | 1990 | Williams               | Alphanumeric | `rvrbt_l3`, `rvrbt_p7`                               |             |       |
 | Rollergames                                    | 1990 | Williams               | Alphanumeric | `rollr_d2`, `rollr_f2`, `rollr_f3` + 9 more          |             |       |
 | Silver Slugger                                 | 1990 | Gottlieb               | Alphanumeric | `silvslug`                                           |             |       |
 | The Bally Game Show                            | 1990 | Bally                  | Alphanumeric | `gs_la3`, `gs_lg6`, `gs_lu3` + 1 more                |             |       |
-| The Simpsons                                   | 1990 | Data East              | Alphanumeric | `simp_a20`, `simp_a27`                               |             |       |
+| The Simpsons                                   | 1990 | Data East              | Alphanumeric | `simp_a20`, `simp_a27`, `simp_a29c`                  |             |       |
 | Title Fight                                    | 1990 | Gottlieb               | Alphanumeric | `tfight`                                             |             |       |
 | Vegas                                          | 1990 | Gottlieb               | Alphanumeric | `vegas`                                              |             |       |
 | Whirlwind                                      | 1990 | Williams               | Alphanumeric | `whirl_g1`, `whirl_g2`, `whirl_g3` + 2 more          |             |       |
@@ -482,7 +482,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Star Trek                                      | 1991 | Data East              | DMD          | `trek_110`, `trek_117`, `trek_11a` + 5 more          |             |       |
 | Surf 'n Safari                                 | 1991 | Gottlieb               | Alphanumeric | `surfnsaf`, `surfnsat`                               |             |       |
 | Teenage Mutant Ninja Turtles                   | 1991 | Data East              | DMD          | `tmnt_101`, `tmnt_103`, `tmnt_104` + 3 more          |             |       |
-| Terminator 2: Judgment Day                     | 1991 | Williams               | DMD          | `t2_d2`, `t2_d3`, `t2_d4` + 17 more                  | full        |       |
+| Terminator 2: Judgment Day                     | 1991 | Williams               | DMD          | `t2_d2`, `t2_d3`, `t2_d4` + 19 more                  | full        |       |
 | The Machine: Bride of Pinbot                   | 1991 | Williams               | Alphanumeric | `bop_d2`, `bop_d3`, `bop_d4` + 12 more               | full        |       |
 | The Party Zone                                 | 1991 | Bally                  | DMD          | `pz_d1`, `pz_d2`, `pz_d3` + 6 more                   | full        |       |
 | 250 cc                                         | 1992 | Inder                  | Alphanumeric | `ind250cc`                                           |             |       |
@@ -501,8 +501,8 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Star Wars                                      | 1992 | Data East              | DMD          | `stwr_101`, `stwr_102`, `stwr_103` + 8 more          |             |       |
 | Super Mario Bros.                              | 1992 | Gottlieb               | DMD          | `smb`, `smb1`, `smb2` + 3 more                       |             |       |
 | Super Mario Bros. Mushroom World               | 1992 | Gottlieb               | DMD          | `smbmush`                                            |             |       |
-| The Addams Family                              | 1992 | Bally                  | DMD          | `taf_d1`, `taf_d2`, `taf_d3` + 27 more               | full        |       |
-| The Getaway: High Speed II                     | 1992 | Williams               | DMD          | `gw_d1`, `gw_d2`, `gw_d3` + 11 more                  | full        |       |
+| The Addams Family                              | 1992 | Bally                  | DMD          | `taf_d1`, `taf_d2`, `taf_d3` + 28 more               | full        |       |
+| The Getaway: High Speed II                     | 1992 | Williams               | DMD          | `gw_d1`, `gw_d2`, `gw_d3` + 12 more                  | full        |       |
 | Adventures of Rocky and Bullwinkle and Friends | 1993 | Data East              | DMD          | `rab_103`, `rab_103it`, `rab_110be` + 2 more         |             |       |
 | Bram Stoker's Dracula                          | 1993 | Williams               | DMD          | `drac_d1`, `drac_l1`, `drac_p11` + 2 more            | full        |       |
 | Bushido                                        | 1993 | Inder                  | DMD          | `bushido`, `bushidoa`, `bushidob` + 3 more           |             |       |
@@ -519,7 +519,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Tales from the Crypt                           | 1993 | Data East              | DMD          | `tftc_104`, `tftc_200`, `tftc_300` + 3 more          |             |       |
 | Tee'd Off                                      | 1993 | Gottlieb               | DMD          | `teedoff`, `teedoff1`, `teedoff3`                    |             |       |
 | Twilight Zone                                  | 1993 | Bally                  | DMD          | `tz_d1`, `tz_d2`, `tz_d3` + 29 more                  | full        |       |
-| White Water                                    | 1993 | Williams               | DMD          | `ww_d2`, `ww_l2`, `ww_p6` + 16 more                  | full        |       |
+| White Water                                    | 1993 | Williams               | DMD          | `ww_d2`, `ww_l2`, `ww_p6` + 17 more                  | full        |       |
 | Wipe Out                                       | 1993 | Gottlieb               | DMD          | `wipeout`, `wipeouta`                                |             |       |
 | Corvette                                       | 1994 | Bally                  | DMD          | `corv_21`, `corv_dx1`, `corv_f61` + 7 more           | preliminary |       |
 | Demolition Man                                 | 1994 | Williams               | DMD          | `dm_da1`, `dm_dx3`, `dm_dx4` + 17 more               | full        |       |
@@ -547,7 +547,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Jack•Bot                                       | 1995 | Williams               | DMD          | `jb_04a`, `jb_101b`, `jb_101r` + 2 more              | preliminary |       |
 | Johnny Mnemonic                                | 1995 | Williams               | DMD          | `jm_05r`, `jm_12b`, `jm_12r`                         | preliminary |       |
 | Jolly Park                                     | 1995 | Spinball               | DMD          | `jolypark`, `jolyparkm`                              |             |       |
-| Mario Andretti                                 | 1995 | Gottlieb               | DMD          | `andrett4`, `andretti`                               |             |       |
+| Mario Andretti                                 | 1995 | Gottlieb               | DMD          | `andrett4`, `andretti`, `andrettm`                   |             |       |
 | Mary Shelley's Frankenstein                    | 1995 | Sega                   | DMD          | `frankst`, `frankstg`, `franksti`                    |             |       |
 | No Fear: Dangerous Sports                      | 1995 | Williams               | DMD          | `nf_08x`, `nf_101`, `nf_10f` + 6 more                | preliminary |       |
 | Pinball Magic                                  | 1995 | Capcom                 | DMD          | `pmv112`, `pmv112r`                                  |             |       |
@@ -574,7 +574,7 @@ Every known ROM set runs, and the driver flags nothing wrong with any of them.
 | Verne's World                                  | 1996 | Spinball               | DMD          | `vrnwrld`, `vrnwrldm`, `vrnwrldm2`                   | yes         |       |
 | Cirqus Voltaire                                | 1997 | Bally                  | DMD          | `cv_10`, `cv_11`, `cv_13` + 4 more                   | preliminary |       |
 | Medieval Madness                               | 1997 | Williams               | DMD          | `mm_05`, `mm_10`, `mm_109` + 4 more                  | full        |       |
-| NBA Fastbreak                                  | 1997 | Bally                  | DMD          | `nbaf_11`, `nbaf_115`, `nbaf_11a` + 5 more           | full        |       |
+| NBA Fastbreak                                  | 1997 | Bally                  | DMD          | `nbaf_11`, `nbaf_115`, `nbaf_11a` + 6 more           | full        |       |
 | No Good Gofers                                 | 1997 | Williams               | DMD          | `ngg_10`, `ngg_12`, `ngg_13` + 1 more                | full        |       |
 | Star Wars Trilogy                              | 1997 | Sega                   | DMD          | `swtril30`, `swtril41`, `swtril43`                   |             |       |
 | Starship Troopers                              | 1997 | Sega                   | DMD          | `startrp`, `startrp2`                                |             |       |
@@ -1155,8 +1155,8 @@ scripts/gen_supported_machines.py
 
 The script reads a cached copy of OPDB and re-downloads only with `--refresh`; `--check`
 fails if this file is out of date. Machine data comes from the OPDB snapshot of
-**2026-12-15**; driver data from `src/wpc` at the commit this file was generated from, on
-**2026-12-15**.
+**2026-12-18**; driver data from `src/wpc` at the commit this file was generated from, on
+**2026-12-18**.
 
 A machine is one OPDB *group*, so a title and its remakes are one row, dated and credited
 to the original. Its status is that of the *worst* of its ROM sets, so "fully working"
