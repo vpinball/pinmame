@@ -17,6 +17,7 @@
 #include "core.h"
 #include "peyper.h"
 #include "sndbrd.h"
+#include "snd_cmd.h"
 
 #define VD_IRQFREQ         600 /* IRQ frequency for Video Dens games on this hardware */
 #define PEYPER_IRQFREQ    1600 /* IRQ frequency */
@@ -207,8 +208,84 @@ static PORT_WRITE_START(PEYPER_writeport)
   {0x2c,0x2c, lamp7_w},
 PORT_END
 
+/* No sound board and no sound command: the Z80 writes the two AY-8910 itself. The game starts a sound
+   by calling a routine with the sound number in A; the routine stores it in RAM (and the start of its
+   script beside it) for the interrupt, which plays the script and clears the number at its end. The
+   number stored by that routine is the sound command. Three shapes of the routine are found in the
+   programs:
+   - Odin: "OR A; RET Z; LD HL,cur; CP (HL); RET Z; LD (HL),A; INC HL; LD (HL),0; INC HL; LD (HL),0"
+   - Nemesis, Wolf Man and the Sonic games: "OR A; RET Z; (DI;) LD (cur),A; PUSH HL; PUSH DE; PUSH BC;
+     CALL index; LD A,(HL); INC HL; LD H,(HL); LD L,A; LD (script),HL", one copy (or two) per voice
+     (music and effects on the two chips, more on Hang-On and Star Wars);
+   - Odisea Paris-Dakar, a request byte the interrupt takes and clears: "OR A; RET Z; AND 1F; LD L,A;
+     LD A,(req); LD H,A; AND 1F; CP L; RET Z; LD A,L; LD (req),A".
+   The interrupt also stores to these bytes (to clear them), never from these routines. When a program
+   has more than one voice, the command is the voice (in the order of their RAM addresses) times 256
+   plus the sound number. */
+#define PEYPER_MAX_STARTS 8
+static struct {
+  int numStarts, pc[PEYPER_MAX_STARTS], addr[PEYPER_MAX_STARTS], voice[PEYPER_MAX_STARTS];
+  int lo, hi; // the RAM the write handler covers
+} peypercmd;
+
+static WRITE_HANDLER(peyper_cmd_w) {
+  int i, pc = activecpu_get_previouspc();
+  memory_region(PEYPER_MEMREG_CPU)[peypercmd.lo + offset] = data;
+  for (i = 0; i < peypercmd.numStarts; i++)
+    if (peypercmd.pc[i] == pc && peypercmd.addr[i] == peypercmd.lo + offset) {
+      snd_cmd_log(0, (peypercmd.voice[i] << 8) | data);
+      return;
+    }
+}
+
+static void peyper_addStart(int pc, int addr) {
+  if (peypercmd.numStarts < PEYPER_MAX_STARTS && addr >= 0x6000 && addr < 0x6800) {
+    peypercmd.pc[peypercmd.numStarts] = pc;
+    peypercmd.addr[peypercmd.numStarts++] = addr;
+  }
+}
+
+static void peyper_findSounds(void) {
+  const UINT8 *rom = memory_region(PEYPER_MEMREG_CPU);
+  int a, i, k;
+  memset(&peypercmd, 0, sizeof(peypercmd));
+  for (a = 0; a < 0x6000 - 24; a++) {
+    const UINT8 *c = rom + a;
+    if (c[0] != 0xb7 || c[1] != 0xc8) // OR A; RET Z
+      continue;
+    if (c[2] == 0x21 && c[5] == 0xbe && c[6] == 0xc8 && c[7] == 0x77 && c[8] == 0x23 && c[9] == 0x36 && c[10] == 0x00 &&
+        c[11] == 0x23 && c[12] == 0x36 && c[13] == 0x00)
+      peyper_addStart(a + 7, c[3] | (c[4] << 8));
+    else {
+      int s = (c[2] == 0xf3) ? 3 : 2; // DI
+      if (c[s] == 0x32 && c[s+3] == 0xe5 && c[s+4] == 0xd5 && c[s+5] == 0xc5 && c[s+6] == 0xcd && c[s+9] == 0x7e &&
+          c[s+10] == 0x23 && c[s+11] == 0x66 && c[s+12] == 0x6f && c[s+13] == 0x22)
+        peyper_addStart(a + s, c[s+1] | (c[s+2] << 8));
+      else if (c[2] == 0xe6 && c[3] == 0x1f && c[4] == 0x6f && c[5] == 0x3a && c[8] == 0x67 && c[9] == 0xe6 && c[10] == 0x1f &&
+               c[11] == 0xbd && c[12] == 0xc8 && c[13] == 0x7d && c[14] == 0x32 && c[15] == c[6] && c[16] == c[7])
+        peyper_addStart(a + 14, c[6] | (c[7] << 8));
+    }
+  }
+  if (!peypercmd.numStarts)
+    return;
+  peypercmd.lo = peypercmd.hi = peypercmd.addr[0];
+  for (i = 0; i < peypercmd.numStarts; i++) {
+    if (peypercmd.addr[i] < peypercmd.lo) peypercmd.lo = peypercmd.addr[i];
+    if (peypercmd.addr[i] > peypercmd.hi) peypercmd.hi = peypercmd.addr[i];
+    for (k = 0; k < peypercmd.numStarts; k++) // voice = number of distinct addresses below this one
+      if (peypercmd.addr[k] < peypercmd.addr[i]) {
+        int j, first = 1;
+        for (j = 0; j < k; j++)
+          if (peypercmd.addr[j] == peypercmd.addr[k]) first = 0;
+        peypercmd.voice[i] += first;
+      }
+  }
+  install_mem_write_handler(0, peypercmd.lo, peypercmd.hi, peyper_cmd_w);
+}
+
 static MACHINE_INIT(PEYPER) {
   memset(&locals, 0, sizeof locals);
+  peyper_findSounds();
 }
 
 MACHINE_DRIVER_START(PEYPER)
