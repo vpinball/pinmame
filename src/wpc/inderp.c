@@ -16,6 +16,7 @@
 #include "driver.h"
 #include "core.h"
 #include "inder.h"
+#include "snd_cmd.h"
 
 /*----------------
 /  Local variables
@@ -137,8 +138,53 @@ static MEMORY_WRITE_START(INDERP_writemem)
   {0x0330,0x0337, lamp_w},
 MEMORY_END
 
+/* These boards have no sound command: the game's 6502 picks one of eight tones by writing its number
+   to the sound latch, one note at a time. The notes come from a tune player in the interrupt, which
+   reads a tune from a pointer in zero page ($6D/$6E) and plays one note per step until a zero byte
+   ends it. The game starts a tune with a routine that stores the tune's address in the pointer and
+   sets the "playing" flag ($6F):
+     STA $6E; STX $6D; LDX #1; STX $6F; DEX; STX $65; RTS
+   The address of the tune is the sound command. That routine is found in the program by its code (it
+   is also seen at its mirror address in Centaur), and only the store of the flag from there counts. */
+#define INDERP_MAX_STARTS 4
+static struct { int ptr, flag, numStarts, start[INDERP_MAX_STARTS]; } inderpCmd;
+
+static WRITE_HANDLER(inderp_flag_w) {
+  UINT8 *ram = memory_region(INDER_MEMREG_CPU);
+  int i, pc = activecpu_get_previouspc();
+  ram[inderpCmd.flag] = data;
+  for (i = 0; i < inderpCmd.numStarts; i++)
+    if (pc == inderpCmd.start[i]) {
+      snd_cmd_log(0, ram[inderpCmd.ptr] | (ram[inderpCmd.ptr + 1] << 8));
+      return;
+    }
+}
+
+static void inderp_findStart(void) {
+  const UINT8 *rom = memory_region(INDER_MEMREG_CPU);
+  int a;
+  memset(&inderpCmd, 0, sizeof(inderpCmd));
+  /* 85 hi 86 lo A2 01 86 flag CA 86 ?? 60, with lo + 1 = hi */
+  for (a = 0x8000; a < 0x10000 - 12; a++)
+    if (rom[a] == 0x85 && rom[a+2] == 0x86 && rom[a+1] == rom[a+3] + 1 && rom[a+4] == 0xa2 && rom[a+5] == 0x01 &&
+        rom[a+6] == 0x86 && rom[a+8] == 0xca && rom[a+9] == 0x86 && rom[a+11] == 0x60) {
+      if (inderpCmd.numStarts && (inderpCmd.ptr != rom[a+3] || inderpCmd.flag != rom[a+7]))
+        continue; // not the same tune player
+      if (inderpCmd.numStarts == INDERP_MAX_STARTS)
+        break;
+      inderpCmd.ptr = rom[a+3];
+      inderpCmd.flag = rom[a+7];
+      inderpCmd.start[inderpCmd.numStarts++] = a + 6; // the STX of the flag
+    }
+  if (inderpCmd.numStarts && inderpCmd.flag != 0xab) // (0xab is the display strobe)
+    install_mem_write_handler(0, inderpCmd.flag, inderpCmd.flag, inderp_flag_w);
+  else
+    inderpCmd.numStarts = 0;
+}
+
 static MACHINE_INIT(INDERP) {
   memset(&locals, 0, sizeof locals);
+  inderp_findStart();
 }
 
 static DISCRETE_SOUND_START(inder_tones)
