@@ -22,6 +22,7 @@
 #include "driver.h"
 #include "core.h"
 #include "cpu/z80/z80.h"
+#include "snd_cmd.h"
 
 #define IDSA_CPUFREQ 4000000 /* CPU clock frequency */
 
@@ -204,15 +205,32 @@ static WRITE_HANDLER(disp_w) {
 }
 
 /*-----------------------------------------------
+/ Sound commands
+/-------------------------------------------------*/
+/* No sound board and no sound command: the Z80 writes the two AY-8910 (and the SP0256 on V.1) itself.
+   What the game starts, and how, depends on the program; both shapes are found in the program:
+   - V.1: a script interpreter in the interrupt, one for the sounds and one for the speech. The game
+     starts a script with "LD (ptr),HL; LD (loop),HL; LD A,FF; LD (playing),A", HL = the script. Its
+     address is the sound command.
+   - Basketball: one routine per sound, which grabs the free AY ("LD A,(busy); AND A; JP/RET NZ; CPL;
+     LD (busy),A; LD HL,busy-1; CALL allocate") and then writes the chip itself. The command is the
+     number of the routine, in program order. */
+#define IDSA_MAX_STARTS 40
+static struct { int num, pc[IDSA_MAX_STARTS], addr[IDSA_MAX_STARTS], isPtr; } idsacmd;
+
+/*-----------------------------------------------
 / Load/Save static ram
 /-------------------------------------------------*/
 static UINT8 *IDSA_CMOS;
 static NVRAM_HANDLER(IDSA) {
   core_nvram(file, read_or_write, IDSA_CMOS, 0x800, 0x00);
 }
+static void idsa_logSound(int offset, int data);
 static WRITE_HANDLER(IDSA_CMOS_w) {
   UINT16 val16;
   IDSA_CMOS[offset] = data;
+  if (idsacmd.num)
+    idsa_logSound(offset, data);
   if (locals.isV1) {
     if (offset > 0x0c && offset < 0x27)
       locals.segments[0x26 - offset].w = core_bcd2seg7e[data & 0x0f];
@@ -244,6 +262,41 @@ static WRITE_HANDLER(IDSA_CMOS_w) {
 }
 static READ_HANDLER(IDSA_CMOS_r) {
   return IDSA_CMOS[offset];
+}
+
+static void idsa_findSounds(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a, call = -1;
+  memset(&idsacmd, 0, sizeof(idsacmd));
+  for (a = 0; a < 0x8000 - 16 && idsacmd.num < IDSA_MAX_STARTS; a++) {
+    const UINT8 *c = rom + a;
+    const int p = c[1] | (c[2] << 8);
+    if (c[0] == 0x22 && c[3] == 0x22 && (c[4] | (c[5] << 8)) == p + 2 && c[6] == 0x3e && c[7] == 0xff && c[8] == 0x32 &&
+        (c[9] | (c[10] << 8)) == p + 4 && p >= 0x8000 && p < 0x87fb && (!idsacmd.num || idsacmd.isPtr)) {
+      idsacmd.isPtr = 1;
+      idsacmd.pc[idsacmd.num] = a + 3;
+      idsacmd.addr[idsacmd.num++] = p + 3; // the high byte of the loop pointer, written last
+    }
+    else if (c[0] == 0x2f && c[1] == 0x32 && c[4] == 0x21 && (c[5] | (c[6] << 8)) == (c[2] | (c[3] << 8)) - 1 &&
+             c[7] == 0xcd && c[3] >= 0x80 && c[3] < 0x88 && !idsacmd.isPtr && (call < 0 || call == (c[8] | (c[9] << 8)))) {
+      call = c[8] | (c[9] << 8);
+      idsacmd.pc[idsacmd.num] = a + 1;
+      idsacmd.addr[idsacmd.num++] = c[2] | (c[3] << 8);
+    }
+  }
+}
+
+static void idsa_logSound(int offset, int data) {
+  const int pc = activecpu_get_previouspc();
+  int i;
+  for (i = 0; i < idsacmd.num; i++)
+    if (idsacmd.pc[i] == pc && idsacmd.addr[i] == 0x8000 + offset) {
+      if (idsacmd.isPtr)
+        snd_cmd_log(0, IDSA_CMOS[offset - 1] | (data << 8));
+      else
+        snd_cmd_log(0, i);
+      return;
+    }
 }
 
 // read once on fantacar init from code @ 0x4110
@@ -285,6 +338,7 @@ static void reset_common(void) {
   static int inverted = 0;
   if (locals.timer) timer_remove(locals.timer);
   memset(&locals, 0, sizeof locals);
+  idsa_findSounds();
   sp0256_reset();
   if (!inverted) {
     sp0256_bitrevbuff(memory_region(REGION_SOUND1), 0, 0x10000);
