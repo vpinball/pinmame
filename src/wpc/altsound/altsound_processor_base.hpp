@@ -47,6 +47,9 @@ public:
 	// external interface to stop playback of the current music stream
 	virtual bool stopMusic() = 0;
 
+	// called from the audio thread for every mixed buffer (time-based processing)
+	virtual void tick() {}
+
 	// ROM volume control accessor/mutator
 	void romControlsVol(const bool use_rom_vol);
 	bool romControlsVol();
@@ -56,6 +59,10 @@ public:
 
 	// loop points flag mutator
 	void useLoopPoints(const bool use_loop_points_in);
+
+	// duck stacking flag (altsound.ini stack_ducking) accessor/mutator
+	static void stackDucking(const bool stack_ducking_in);
+	static bool stackingDucks();
 
 	// initialize processing state
 	virtual void init();
@@ -103,6 +110,11 @@ protected: // functions
 	// find available sound channel for sample playback
 	static bool findFreeChannel(unsigned int& channel_out);
 
+	// whether the stream is still tracked in channel_stream[] (io_mutex must be held). A stream end
+	// callback is queued on the audio thread and runs later, when the stream may have been stopped
+	// and freed meanwhile (its AltsoundStreamInfo deleted)
+	static bool isTrackedStream(const AltsoundStreamInfo* stream, unsigned int hstream);
+
 	// set volume on provided stream
 	static bool setStreamVolume(unsigned int stream_in, const float vol_in);
 
@@ -137,6 +149,7 @@ private: // data
 	bool use_loop_points = false;
 	static float global_vol;
 	static float master_vol;
+	static bool stack_ducking;
 	static std::unordered_map<unsigned int, float> stream_vol; // per stream volume, before the global and master volume
 	unsigned int skip_count;
 };
@@ -177,6 +190,18 @@ inline void AltsoundProcessorBase::recordSoundCmds(const bool rec_sound_cmds) {
 
 inline void AltsoundProcessorBase::useLoopPoints(const bool use_loop_points_in) {
 	use_loop_points = use_loop_points_in;
+}
+
+// ----------------------------------------------------------------------------
+
+inline void AltsoundProcessorBase::stackDucking(const bool stack_ducking_in) {
+	stack_ducking = stack_ducking_in;
+}
+
+// ----------------------------------------------------------------------------
+
+inline bool AltsoundProcessorBase::stackingDucks() {
+	return stack_ducking;
 }
 
 // ----------------------------------------------------------------------------

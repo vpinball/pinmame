@@ -28,6 +28,7 @@ extern std::mutex io_mutex;
 // initialize static data members
 float AltsoundProcessorBase::global_vol = 1.0f;
 float AltsoundProcessorBase::master_vol = 1.0f;
+bool AltsoundProcessorBase::stack_ducking = false;
 std::unordered_map<unsigned int, float> AltsoundProcessorBase::stream_vol;
 
 // reference to sound command recording status
@@ -180,6 +181,19 @@ bool AltsoundProcessorBase::findFreeChannel(unsigned int& channel_out)
 
 // ----------------------------------------------------------------------------
 
+bool AltsoundProcessorBase::isTrackedStream(const AltsoundStreamInfo* stream, unsigned int hstream)
+{
+	// compares the pointer and the stream handle (handles are never reused), so that a new
+	// AltsoundStreamInfo allocated at the same address is not taken for the freed one
+	for (const auto tracked : channel_stream) {
+		if (tracked && tracked == stream && tracked->hstream == hstream)
+			return true;
+	}
+	return false;
+}
+
+// ----------------------------------------------------------------------------
+
 bool AltsoundProcessorBase::setStreamVolume(unsigned int stream_in, const float vol_in)
 {
 	ALT_DEBUG(0, "BEGIN: AltsoundProcessorBase::setVolume()");
@@ -268,7 +282,8 @@ bool AltsoundProcessorBase::createStream(void* syncproc_in, AltsoundStreamInfo* 
 	const bool loop = stream_out->loop;
 
 	// Create playback stream
-	unsigned int hstream = MiniAudio_StreamCreateFile(false, stream_out->sample_path, 0, loop, use_loop_points);
+	unsigned int hstream = MiniAudio_StreamCreateFile(false, stream_out->sample_path, 0, loop, use_loop_points,
+	                                                  stream_out->loop_start, stream_out->loop_end);
 
 	if (hstream == MINIAUDIO_NO_STREAM) {
 		// Failed to create stream
