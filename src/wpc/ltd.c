@@ -37,6 +37,7 @@
 #include "sound/ay8910.h"
 #include "core.h"
 #include "ltd.h"
+#include "snd_cmd.h"
 
 /*----------------
 /  Local variables
@@ -84,6 +85,43 @@ struct AY8910interface LTD_ay8910Int = {
 	{ NULL, NULL }, { NULL, NULL },
 	{ port_0a_w, port_1a_w }, { port_0b_w, port_1b_w },
 };
+
+
+/* No sound board and no sound command on these boards: the game CPU drives the sound itself. What is
+   logged as the sound command instead:
+   - Cowboy, Zephy and the system 4 games (two AY-8910): what the game hands its sound code is a sound
+     number in RAM. A routine stores it there if no sound of higher rank is playing ("TST cur; BEQ;
+     CMPA cur; BGE/BCC; STAA cur" and a reset of the step counter), and the timer interrupt plays it,
+     jumping through a table indexed by that number. The interrupt and the sound code store the number
+     too (to chain the parts of a sound, or 0 at its end), never with a compare before it, so the value
+     stored by that one STAA is the sound command. It is found in the program by its shape.
+   - the other system III games (discrete tones): the game sets the sound bit of the display strobe
+     with one of 8 tones, for a single write (the strobe written next clears it), and the board plays it
+     for 0.1 s. The tone number is the sound command, one per tone played, as with chimes.
+   - with the Ekky module: the sound lines the module reads on its NMI (see peri_w). */
+static struct { int cur, pc; } ltdcmd;
+
+static void ltd_findSoundStart(int from, int to) {
+  const UINT8 *rom = memory_region(LTD_MEMREG_CPU);
+  int a;
+  memset(&ltdcmd, 0, sizeof(ltdcmd));
+  for (a = from; a < to - 6; a++)
+    // CMPA dir; Bcc; STAA dir (the same byte)
+    if (rom[a] == 0x91 && rom[a+2] >= 0x22 && rom[a+2] <= 0x2f && rom[a+4] == 0x97 && rom[a+5] == rom[a+1]) {
+      if (ltdcmd.pc && ltdcmd.cur != rom[a+1]) { // not one single sound number, don't guess
+        memset(&ltdcmd, 0, sizeof(ltdcmd));
+        return;
+      }
+      ltdcmd.cur = rom[a+1];
+      ltdcmd.pc = a + 4;
+    }
+}
+
+/* the program is mirrored (0xc000 = 0xe000 on system 4, every 0x1000 or less on system III) */
+static void ltd_logSoundStart(int offset, int data, int mirror) {
+  if (ltdcmd.pc && offset == ltdcmd.cur && (activecpu_get_previouspc() & mirror) == (ltdcmd.pc & mirror))
+    snd_cmd_log(0, data);
+}
 
 
 // System III
@@ -170,6 +208,7 @@ static WRITE_HANDLER(peri_w) {
           } else if (~locals.auxData & data & 0x77) {
             locals.auxData = data & 0x77;
             cpu_set_nmi_line(LTD_CPU_EKKY, PULSE_LINE);
+            snd_cmd_log(0, locals.auxData); // the sound lines raised, which the module reads on the NMI
           }
         }
         if (data & 0x77) {
@@ -198,7 +237,10 @@ static WRITE_HANDLER(peri_w) {
   } else if (offset == 0x06) { // either lamps or solenoids, or a mix of both!
     coreGlobals.tmpLampMatrix[6] = data;
     if (cpu_gettotalcpu() > 1 && strncasecmp(Machine->gamedrv->name, "spcpoker", 8)) { // for Ekky sound module, all games except Space Poker (as its sound works different, see peri_w)
-      locals.auxData = data & 0x7f; // mask out "Happy birthday" tune for the Ekky module
+      const UINT8 aux = data & 0x7f; // mask out "Happy birthday" tune for the Ekky module
+      if (aux && aux != locals.auxData) // the game holds the lines for a few writes, log the sound once
+        snd_cmd_log(0, aux);
+      locals.auxData = aux;
       if (locals.auxData) {
         cpu_set_nmi_line(LTD_CPU_EKKY, PULSE_LINE);
       }
@@ -229,6 +271,8 @@ static WRITE_HANDLER(peri_w) {
   } else if (offset == 0x09) {
     locals.strobe = data;
     if (data & 0x10) {
+      if (!ltdcmd.pc) // the tone the game starts, a single write: the next ones of the strobe clear the bit
+        snd_cmd_log(0, data >> 5);
       discrete_sound_w(1, freq[data >> 5]);
       discrete_sound_w(2, 1);
       timer_set(0.1, 2, snd_stop);
@@ -246,6 +290,7 @@ static WRITE_HANDLER(peri_w) {
 
 static WRITE_HANDLER(ram_w) {
   generic_nvram[offset] = data;
+  ltd_logSoundStart(offset, data, 0xcfff);
   if (offset >= 0x70 && offset < 0x80) peri_w(offset-0x70, data);
 }
 
@@ -259,9 +304,15 @@ static READ_HANDLER(ff_r) {
 
 static MACHINE_INIT(LTD) {
   memset(&locals, 0, sizeof locals);
+  memset(&ltdcmd, 0, sizeof(ltdcmd));
   if (cpu_gettotalcpu() > 1) { // for Ekky sound module: mute background sound at start
     mixer_set_volume(2, 0);
   }
+}
+
+static MACHINE_INIT(LTD3A) {
+  machine_init_LTD();
+  ltd_findSoundStart(0xc000, 0xd000); // ram_w logs the sound commands
 }
 
 /*-----------------------------------------
@@ -302,6 +353,7 @@ MACHINE_DRIVER_START(LTD3A)
   MDRV_IMPORT_FROM(LTD3)
   MDRV_CPU_MODIFY("mcpu")
   MDRV_CPU_PERIODIC_INT(LTD_irq, 1111)
+  MDRV_CORE_INIT_RESET_STOP(LTD3A,NULL,NULL)
 
   MDRV_SOUND_ADD(AY8910, LTD_ay8910Int)
   MDRV_SOUND_ATTRIBUTES(SOUND_SUPPORTS_STEREO)
@@ -310,8 +362,20 @@ MACHINE_DRIVER_END
 
 // System 4
 
-static MACHINE_INIT(LTDHH) {
+static WRITE_HANDLER(ltd4_cur_w) {
+  memory_region(LTD_MEMREG_CPU)[ltdcmd.cur] = data;
+  ltd_logSoundStart(ltdcmd.cur, data, 0xdfff);
+}
+
+static MACHINE_INIT(LTD4) {
   memset(&locals, 0, sizeof locals);
+  ltd_findSoundStart(0xc000, 0xe000);
+  if (ltdcmd.pc && ltdcmd.cur >= 0x80)
+    install_mem_write_handler(0, ltdcmd.cur, ltdcmd.cur, ltd4_cur_w);
+}
+
+static MACHINE_INIT(LTDHH) {
+  machine_init_LTD4();
   locals.isHH = 1;
 }
 
@@ -434,7 +498,7 @@ MACHINE_DRIVER_START(LTD4)
   MDRV_CPU_MEMORY(LTD4_readmem, LTD4_writemem)
   MDRV_CPU_PORTS(LTD4_readport, LTD4_writeport)
   MDRV_CPU_VBLANK_INT(LTD4_vblank, 1)
-  MDRV_CORE_INIT_RESET_STOP(LTD,NULL,NULL)
+  MDRV_CORE_INIT_RESET_STOP(LTD4,NULL,NULL)
   MDRV_NVRAM_HANDLER(generic_0fill)
   MDRV_SWITCH_UPDATE(LTD4)
   MDRV_SOUND_ADD(AY8910, LTD_ay8910Int)
