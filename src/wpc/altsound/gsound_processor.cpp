@@ -874,7 +874,7 @@ bool GSoundProcessor::adjustStreamVolumes()
 	for (const auto& streamPtr : channel_stream) {
 		if (!streamPtr) continue; // Stream is not defined
 
-		const auto& stream = *streamPtr; // Dereference pointer for readability
+		auto& stream = *streamPtr; // Dereference pointer for readability
 		float ducking_value = 1.0f;
 
 		const float grp_vol = behavior_map[stream.stream_type]->group_vol;
@@ -903,10 +903,25 @@ bool GSoundProcessor::adjustStreamVolumes()
 
 		ALT_DEBUG(1, "%s ducking volume: %.02f", toString(stream_type), ducking_value);
 
-		const float adjusted_vol = stream.gain * ducking_value * grp_vol;
+		// The ducking is the stream's fader, on top of its volume (gain x group volume), as in the
+		// AltSound format: it goes down at once, and back up over duck_release_ms of altsound.ini
+		// (at once by default)
+		const float adjusted_vol = stream.gain * grp_vol;
 		if (!setStreamVolume(stream.hstream, adjusted_vol)) {
 			ALT_ERROR(1, "FAILED setStreamVolume()");
 			success = false;
+		}
+
+		if (!stream.duck_applied || ducking_value != stream.duck_level) {
+			const unsigned int ramp_ms = stream.duck_applied && ducking_value > stream.duck_level ? getDuckReleaseMs() : 0;
+			if (!MiniAudio_ChannelSetFade(stream.hstream, ducking_value, ramp_ms)) {
+				ALT_ERROR(1, "FAILED MiniAudio_ChannelSetFade(%u): %s", stream.hstream, get_miniaudio_err());
+				success = false;
+			}
+			else {
+				stream.duck_applied = true;
+				stream.duck_level = ducking_value;
+			}
 		}
 		ALT_DEBUG(1, "%s stream %u gain:  %.02f  group_vol:  %.02f ducked_vol:  %.02f", toString(stream.stream_type),
 			stream.hstream, stream.gain, grp_vol, ducking_value);

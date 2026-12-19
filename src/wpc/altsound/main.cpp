@@ -78,6 +78,8 @@ extern ma_engine* g_engine;
 extern uint32_t g_channels;
 extern uint32_t g_sampleRate;
 
+extern std::unique_ptr<AltsoundProcessorBase> processor;
+
 // Drain end-of-stream notifications from miniaudio's audio thread.  See matching comment in snd_alt.cpp
 static void AltsoundEngineProcess(void* pUserData, float* pFramesOut, ma_uint64 frameCount)
 {
@@ -89,6 +91,10 @@ static void AltsoundEngineProcess(void* pUserData, float* pFramesOut, ma_uint64 
 
 	for (const auto& e : ended)
 		e.callback(e.hsync, e.hstream, 0, e.userdata);
+
+	// ends expired DUCK_HOLDs
+	if (processor)
+		processor->tick();
 }
 
 //float master_vol = 1.0f;
