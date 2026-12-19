@@ -59,7 +59,6 @@ static INTERRUPT_GEN(PEYPER_vblank) {
     memcpy(coreGlobals.segments, locals.segments, sizeof(locals.segments));
   }
   // for some odd reason, core_getSol(30) doesn't work!?
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(locals.solenoids & 0x20000000) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(locals.solenoids & 0x20000000);
 }
 

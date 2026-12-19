@@ -41,8 +41,8 @@ int vp_getLamp(int lampNo) {
   if (lampNo < 0) return 0;
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nLamps && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_LAMPS))
-    return (int)saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + lampNo].value);
-  return (coreGlobals.lampMatrix[lampNo/8]>>(lampNo%8)) & 0x01;
+    return (int)saturatedByte(core_outputs()->value[CORE_MODOUT_LAMP0 + lampNo]);
+  return (core_outputs()->lampMatrix[lampNo/8]>>(lampNo%8)) & 0x01;
 }
 
 /*------------------------------------
@@ -61,8 +61,8 @@ int vp_getGI(int giNo)
 {
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nGI && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_GI))
-    return (giNo >= 0 && giNo < CORE_MODOUT_GI_MAX) ? (int)saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_GI0 + giNo].value) : 0;
-  return (giNo >= 0 && giNo < CORE_MAXGI) ? coreGlobals.gi[giNo] : 0;
+    return (giNo >= 0 && giNo < CORE_MODOUT_GI_MAX) ? (int)saturatedByte(core_outputs()->value[CORE_MODOUT_GI0 + giNo]) : 0;
+  return (giNo >= 0 && giNo < CORE_MAXGI) ? core_outputs()->gi[giNo] : 0;
 }
 
 /*-------------------------------------------
@@ -70,13 +70,14 @@ int vp_getGI(int giNo)
 /  returns number of changed lamps
 /-------------------------------------*/
 int vp_getChangedLamps(vp_tChgLamps chgStat) {
+  const core_tOutputs* const outputs = core_outputs(); // one publish for the whole list
   int idx = 0;
   /*-- fill in array --*/
   if (coreGlobals.nLamps && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_LAMPS))
   {
     int ii;
     for (ii = 0; ii < coreGlobals.nLamps; ii++) {
-      const UINT8 val = saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + ii].value);
+      const UINT8 val = saturatedByte(outputs->value[CORE_MODOUT_LAMP0 + ii]);
       if (val != locals.lastPhysicsOutput[CORE_MODOUT_LAMP0 + ii]) {
         chgStat[idx].lampNo = coreData && coreData->m2lamp ? coreData->m2lamp((ii / 8) + 1, ii & 7) : 0;
         chgStat[idx].currStat = val;
@@ -88,7 +89,7 @@ int vp_getChangedLamps(vp_tChgLamps chgStat) {
   else
   {
     UINT8 lampMatrix[CORE_MAXLAMPCOL];
-    memcpy(lampMatrix, (void*)coreGlobals.lampMatrix, sizeof(lampMatrix));
+    memcpy(lampMatrix, outputs->lampMatrix, sizeof(lampMatrix));
     const int hasSAMModulatedLeds = (core_gameData->gen & GEN_SAM) && (core_gameData->hw.lampCol > 2);
     const int nCol = CORE_STDLAMPCOLS + (hasSAMModulatedLeds ? 2 : core_gameData->hw.lampCol);
     int ii;
@@ -113,7 +114,7 @@ int vp_getChangedLamps(vp_tChgLamps chgStat) {
     // Backward compatibility for modulated LED & RGB LEDs of SAM hardware
     if (hasSAMModulatedLeds) {
       for (ii = 80; ii < coreGlobals.nLamps; ii++) {
-        const UINT8 val = saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + ii].value);
+        const UINT8 val = saturatedByte(outputs->value[CORE_MODOUT_LAMP0 + ii]);
         if (val != locals.lastPhysicsOutput[CORE_MODOUT_LAMP0 + ii]) {
           chgStat[idx].lampNo = ii + 1;
           chgStat[idx].currStat = val;
@@ -204,12 +205,13 @@ int vp_getChangedSolenoids(vp_tChgSols chgStat)
 /  returns number of canged GIstrings
 /-------------------------------------*/
 int vp_getChangedGI(vp_tChgGIs chgStat) {
+  const core_tOutputs* const outputs = core_outputs(); // one publish for the whole list
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nGI && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_GI))
   {
 	  int idx = 0;
 	  for (int i = 0; i < coreGlobals.nGI; i++) {
-		  UINT8 val = saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_GI0 + i].value);
+		  UINT8 val = saturatedByte(outputs->value[CORE_MODOUT_GI0 + i]);
 		  if (val != locals.lastPhysicsOutput[CORE_MODOUT_GI0 + i]) {
 			  chgStat[idx].giNo = i;
 			  chgStat[idx].currStat = val;
@@ -224,7 +226,7 @@ int vp_getChangedGI(vp_tChgGIs chgStat) {
   int allGI[CORE_MAXGI];
   int idx = 0;
   int ii;
-  memcpy(allGI, (void*)coreGlobals.gi, sizeof(allGI));
+  memcpy(allGI, outputs->gi, sizeof(allGI));
   for (ii = 0; ii < CORE_MAXGI; ii++) {
     if (allGI[ii] != locals.lastGI[ii]) {
       chgStat[idx].giNo     = ii;

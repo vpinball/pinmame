@@ -137,7 +137,6 @@ static INTERRUPT_GEN(PLAYMATIC_vblank1) {
   /*-- solenoids --*/
   coreGlobals.solenoids = (coreGlobals.solenoids & 0x0ffff) | (locals.q << 16);
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(17)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(17));
 }
 
@@ -150,7 +149,6 @@ static INTERRUPT_GEN(PLAYMATIC_vblank2) {
     coreGlobals.solenoids = locals.solenoids;
     locals.solenoids = 0;
   }
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

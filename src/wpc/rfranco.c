@@ -839,7 +839,6 @@ static INTERRUPT_GEN(rfranco_vblank) {
      flippers are not CPU driven here - the ROM never energises the flipper
      supply relay on JL3, the buttons feed the coils directly through the
      interconnect board - so the flipper solenoids have to be synthesised */
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

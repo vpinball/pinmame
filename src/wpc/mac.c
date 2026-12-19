@@ -25,8 +25,6 @@ static struct {
 } locals;
 
 static INTERRUPT_GEN(mac_vblank) {
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers() with the same enable as below
-  // from a ~1 ms periodic interrupt, if any (see core.h)
   if (locals.isCic)
     core_updateSw(core_getSol(9));
   else

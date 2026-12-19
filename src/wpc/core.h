@@ -590,16 +590,8 @@ extern const UINT16 core_ascii2seg16[];  /* BCD to regular 16 segment display */
 extern const UINT16 core_ascii2seg16s[]; /* BCD to 16 segment display with split top / bottom lines */
 
 /*-- Exported Display handling functions--*/
+/*-- once per frame. flipEn: the relay enable of hardwired flippers, which the core also applies between the frames --*/
 void core_updateSw(int flipEn);
-/*-- Hardwired (relay-gated) flippers, sampled from a driver's ~1 ms periodic interrupt with the same enable it passes to
-     core_updateSw, for hosts that advance the emulation in small steps (time fence). A no-op where no host reads the outputs.
-     The generations that don't call it yet have a TODO at their core_updateSw call --*/
-#if (defined(VPINMAME) || defined(LIBPINMAME)) && !defined(PROC_SUPPORT)
-#define CORE_WIRED_FLIPPERS
-void core_updateWiredFlippers(int flipEn);
-#else
-#define core_updateWiredFlippers(flipEn) ((void)0)
-#endif
 
 /*-- text output functions --*/
 void core_textOut(const char *buf, int length, int x, int y, int color);
@@ -628,12 +620,33 @@ extern void core_inputlog_close(void);
 /*-- get a switch column. (colEn=bits) --*/
 extern int core_getSwCol(int colEn);
 
-/*-- solenoid handling --*/
+/*-- solenoid handling (core_getSol, core_getAllSol, core_getAllSolHigh, core_getAllPhysicSols: live on the
+     emulation thread, the published outputs (core_outputs) on any other thread) --*/
 extern int core_getSol(int solNo);
 extern int core_getPulsedSol(int solNo);
 extern UINT64 core_getAllSol(void);
 extern UINT32 core_getAllSolHigh(void);
 extern void core_getAllPhysicSols(float* const state);
+
+/*-- The outputs as the emulation thread published them at one instant (at most every 1 ms of emulated time, and before
+     it waits at the time fence). Host threads (VPinMAME, libpinmame) read these, never the driver state; each has its own
+     copy, refreshed when a newer publish exists --*/
+typedef struct {
+  double time;                             /* emulated time of the publish */
+  UINT32 solenoids, solenoids2;            /* coreGlobals.solenoids/solenoids2 */
+  UINT64 allSol;                           /* core_getAllSol() */
+  UINT32 allSolHigh;                       /* core_getAllSolHigh() */
+  UINT8  sol[CORE_MODOUT_SOL_MAX + 1];     /* core_getSol(n), n = 1..CORE_MODOUT_SOL_MAX */
+  int    custSol[CORE_MODOUT_SOL_MAX + 1]; /* core_gameData->hw.getSol(n) as is, n = CORE_FIRSTCUSTSOL.. (0 without getSol) */
+  float  physSol[CORE_MODOUT_SOL_MAX];     /* core_getAllPhysicSols(), when physical or modulated solenoid outputs are on */
+  UINT8  lampMatrix[CORE_MAXLAMPCOL];      /* coreGlobals.lampMatrix */
+  int    gi[CORE_MAXGI];                   /* coreGlobals.gi */
+  float  value[CORE_MODOUT_MAX];           /* the integrated outputs (coreGlobals.physicOutputState[].value), the used ranges */
+} core_tOutputs;
+extern const core_tOutputs* core_outputs(void);
+/*-- Called on the emulation thread before each publish, for driver state hosts must see within 1 ms (e.g. a fake GameOn
+     read from RAM). Set by the driver's machine init, cleared when the game stops --*/
+extern void (*core_publishHook)(void);
 
 /*-- AC sync and PWM integration --*/
 extern void core_update_pwm_outputs(const int startIndex, const int count);

@@ -20,7 +20,6 @@ static struct {
 
 static INTERRUPT_GEN(stargame_vblank) {
   memcpy((void*)coreGlobals.lampMatrix, (void*)coreGlobals.tmpLampMatrix, sizeof(coreGlobals.tmpLampMatrix));
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(18)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(18));
 }
 
@@ -43,7 +42,7 @@ static WRITE_HANDLER(to1_w) {
 }
 
 static z80ctc_interface ctc_intf = {
-  1,				/* 1 chip */
+  1,			/* 1 chip */
   { 0 },		/* clock (0 = CPU 0 clock) */
   { 0 },		/* timer disables (none) */
   { ctc_interrupt },

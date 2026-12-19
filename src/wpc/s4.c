@@ -103,7 +103,6 @@ static void s4_irqline(int state) {
 }
 
 static INTERRUPT_GEN(s4_irq) {
-  core_updateWiredFlippers(s4locals.ssEn);
   s4_irqline(1);
 #if defined(LISY_SUPPORT)
  static int count = 0;

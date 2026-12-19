@@ -71,8 +71,15 @@ Fixed and extended Sleic emulation (Bike Race, Io Moon, Pin-Ball), including som
 Fixed and extended Cirsa Sport 2000, including more i86 fixes and i8256 emulation
 Fixed and extended Stargame Mephisto, dto.
 Fixed a potential small problem with Bally VideoPins sound emulation
-"Hardwired" flippers (relay-gated, not the newer generation CPU-controlled ones) of WPC before Fliptronics, Williams System 3-11, Data East, Bally MPU-17/MPU-35/6803, Stern MPU-100/200 and Gottlieb System 3
- are now sampled about every 1 ms instead of once per frame (for hosts that employ TimeFence via VPinMAME & libPinMAME; applies to flipper coil outputs & flipper switches)
+"Hardwired" flippers (relay-gated, not the newer generation CPU-controlled ones) of all machines/generations now follow the cabinet buttons within about 1 ms instead of once per MAME-frame,
+ and so do the flipper switches the CPU reads on all machines (for hosts that employ TimeFence via VPinMAME & libPinMAME)
+The outputs hosts read (VPinMAME & libPinMAME; solenoids, lamps, GI, physical/PWM outputs) are published by the emulation at one instant now, at least every 1 ms of emulated time
+ and before each TimeFence wait; solenoid changes (OnSolenoid) are reported at that rate instead of once per MAME-frame (physical outputs with levels,
+ like flashers or modulated coils: turning on/off at that rate, other level changes still once per MAME-frame)
+The fast flip GameOn of WPC and Whitestar now follows within 1 ms instead of up to 4 MAME-frames
+Whitestar and Pinball 2000 flipper coils switch on as soon as the ROM drives them (Pinball 2000 without physical outputs: ~3 ms instead of 7-20 ms, and off again instead of 27-34 ms later)
+WPC Fliptronic and Pinball 2000 flipper outputs report a release after 15 ms instead of 60 ms with physical outputs
+Fixed enabling physical outputs late in a session no longer to stall the emulation for up to seconds
 Fixed races between the host & emulation thread: flipper button presses or releases could get lost, a held switch could briefly read open, and polled solenoids/lamps/segments could briefly read off
  (e.g. fast flip GameOn of WPC/Whitestar, System 11/Data East and Alvin G coils, Whitestar and Spectra lamps); Mech setup (Controller.Mech, PinmameSetMech) and output types (Controller.SolMask 1001+, PinmameSetModOutputType) are now applied on the emulation thread
 Added physical/PWM DMD support to Capcom games (potentially leading to more brightness levels being displayed if the CPU triggers it)

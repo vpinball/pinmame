@@ -74,7 +74,6 @@ static INTERRUPT_GEN(JP_vblank) {
     memset(locals.segments, 0xff, sizeof(locals.segments));
   }
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(7)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(7));
 }
 
@@ -486,7 +485,6 @@ static INTERRUPT_GEN(JP2_vblank) {
   /*-- display --*/
   memcpy(coreGlobals.segments, locals.segments, sizeof(locals.segments));
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(12)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(12));
 }
 
@@ -513,7 +511,7 @@ static WRITE_HANDLER (ay8910_1_portB_w) {
 struct AY8910interface JP2_ay8910Int2 = {
     2,              /* 2 chips */
     2000000,        /* 2 MHz ? */
-    { MIXER(30,MIXER_PAN_LEFT), MIXER(30,MIXER_PAN_RIGHT) },     /* Volume */
+    { MIXER(30,MIXER_PAN_LEFT), MIXER(30,MIXER_PAN_RIGHT) }, /* Volume */
     { NULL, NULL },
     { NULL, NULL },
     { ay8910_0_portA_w, ay8910_1_portA_w },

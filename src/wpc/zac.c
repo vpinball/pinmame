@@ -85,7 +85,6 @@ static INTERRUPT_GEN(ZAC_vblank_old) {
     memcpy(coreGlobals.segments, locals.segments, sizeof(coreGlobals.segments));
   }
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(!core_getSol(26)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(!core_getSol(26));
 }
 
@@ -114,7 +113,6 @@ static INTERRUPT_GEN(ZAC_vblank) {
     memcpy(coreGlobals.segments, locals.segments, sizeof(coreGlobals.segments));
   }
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(coreGlobals.lampMatrix[2] & 0x08) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(coreGlobals.lampMatrix[2] & 0x08);
 }
 

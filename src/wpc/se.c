@@ -1,3 +1,5 @@
+// NOTE: the flipper outputs switch on at the ROM's write (se_solenoid_w), not at the next interrupt. Measured only on
+//  elvis, monopoly, monopole, lotr_le, shrkysht (port bits 0x80/0x40 have long been the flippers on all games)
 /************************************************************************************************
   Sega/Stern Pinball
   by Steve Ellenoff
@@ -263,8 +265,20 @@ static SWITCH_UPDATE(se) {
 #endif
 }
 
+/*-- At each publish of the outputs (core_publishHook): the fast flip GameOn (solenoid 15) within 1 ms, not every
+     SE_SOLSMOOTH vblanks, as FastFlips only flips while it sees GameOn --*/
+static void se_publish(void) {
+  if (selocals.fastflipaddr > 0) {
+    const int on = memory_region(SE_CPUREGION)[selocals.fastflipaddr - 1] > 0;
+    core_write_pwm_output(CORE_MODOUT_SOL0 + 15 - 1, 1, on);
+    if (!(coreGlobals.solenoids & 0x4000) != !on)
+      coreGlobals.solenoids ^= 0x4000;
+  }
+}
+
 static MACHINE_INIT(se3) {
 	memset(&selocals, 0, sizeof(selocals));
+	core_publishHook = se_publish;
 	//const char * const gn = Machine->gamedrv->name;
 	sndbrd_0_init(SNDBRD_DEDMD32, 2, memory_region(DE_DMD32ROMREGION),NULL,NULL);
 	sndbrd_1_init(SNDBRD_DE3S,    1, memory_region(DE2S_ROMREGION), NULL, NULL);
@@ -360,6 +374,7 @@ static MACHINE_INIT(se3) {
 static MACHINE_INIT(se) {
   const char * const gn = Machine->gamedrv->name;
   memset(&selocals, 0, sizeof(selocals));
+  core_publishHook = se_publish;
   sndbrd_0_init(SNDBRD_DEDMD32, 2, memory_region(DE_DMD32ROMREGION),NULL,NULL);
   sndbrd_1_init(SNDBRD_DE2S,    1, memory_region(DE2S_ROMREGION), NULL, NULL);
 
@@ -674,6 +689,7 @@ WRITE_HANDLER(se_solenoid_w) {
   UINT32 sols = data<<solmaskno[offset];
   if (offset == 0) { /* move flipper power solenoids (L=15,R=16) to (R=45,L=47) */
     selocals.flipsol |= selocals.flipsolPulse = ((data & 0x80)>>7) | ((data & 0x40)>>4);
+    coreGlobals.solenoids2 |= selocals.flipsolPulse; /* on at once, off at the next vblank (the ROM holds with pulses) */
     sols &= 0xffff3fff; /* mask off flipper solenoids */
     core_write_masked_pwm_output_8b(CORE_MODOUT_SOL0 + solmaskno[offset], data, 0x3F);
   }

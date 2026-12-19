@@ -76,7 +76,6 @@ static INTERRUPT_GEN(NUTTING_vblank) {
   /*update leds*/
   coreGlobals.diagnosticLed = locals.diagnosticLed;
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(16)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(16));
 }
 

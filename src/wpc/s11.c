@@ -123,7 +123,6 @@ static void s11_piaMainIrq(int state) {
 }
 
 static INTERRUPT_GEN(s11_irq) {
-  core_updateWiredFlippers(locals.ssEn);
   s11_irqline(1); timer_set(TIME_IN_CYCLES(32,0),0,s11_irqline);
 }
 

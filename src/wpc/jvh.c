@@ -44,7 +44,6 @@ static INTERRUPT_GEN(vblank) {
   memcpy((void*)coreGlobals.lampMatrix, (void*)coreGlobals.tmpLampMatrix, sizeof(coreGlobals.tmpLampMatrix));
   memcpy(coreGlobals.segments, locals.segments, sizeof(coreGlobals.segments));
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(17)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(17));
 }
 
@@ -643,7 +642,6 @@ static INTERRUPT_GEN(vblank3) {
     locals.kill_fast_sols = 3;
   }
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(4)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(4));
 
   for (i = 0; i < 40; i++) {

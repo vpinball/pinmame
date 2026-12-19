@@ -286,7 +286,6 @@ static SWITCH_UPDATE(MICROPIN) {
 }
 
 static INTERRUPT_GEN(mp_vblank) {
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(12)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(12));
 }
 static INTERRUPT_GEN(mp_irq) {
@@ -399,7 +398,6 @@ static INTERRUPT_GEN(mp2_vblank) {
   coreGlobals.diagnosticLed = memory_region(REGION_CPU1)[0x2247] >> 7;
   cpu_set_irq_line(0, IRQ_LINE_NMI, core_getSw(-7) ? ASSERT_LINE : CLEAR_LINE);
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE);
 }
 

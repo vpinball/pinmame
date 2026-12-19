@@ -1,5 +1,9 @@
 // license:BSD-3-Clause
 
+// NOTE: the flipper outputs follow each write and report a release after 15 ms (p2k_solPwm, p2k_initPwm), which relies on
+//  the hold coil not being chopped. Measured only on rfm_080, rfm_200, rfm_260, swep1_130, swep1_150, swep1_210; a
+//  revision pulsing its hold coil would make the binary flipper outputs flicker
+
 /************************************************************************************************
   Midway Pinball 2000 (Revenge From Mars, Star Wars Episode I)
 
@@ -290,9 +294,10 @@ static void p2k_sync_io(void) {
   coreGlobals.pulsedSolState = solNow;  /* core_getPulsedSol()'s "instant status": never smoothed */
 
   /* Flippers first and every frame, then the rest on the slower window. The two are interleaved in
-     the same word, so each publish has to leave the other's bits alone */
+     the same word, so each publish has to leave the other's bits alone. The flippers' current state (sol2Now), not the
+     frame's OR, as p2k_solPwm() follows each write: a coil released within the frame stays off */
   coreGlobals.solenoids2 = (coreGlobals.solenoids2 & ~(UINT32)P2K_FLIPSOLMASK)
-                         | (solenoids2 & (UINT32)P2K_FLIPSOLMASK);
+                         | (sol2Now & (UINT32)P2K_FLIPSOLMASK);
 
   /* Published whether or not the integrator is also running, which is what wpc.c and se.c do: with
      CORE_MODOUT_SOL_2_STATE's fastOn set it also writes drivers 1-32 into solenoids on every edge, so
@@ -2224,6 +2229,9 @@ static int p2k_solIndex(int driver) {
 /  Cheap to call for all six registers every time: the core records nothing for a bit that has not
 /  moved, and the subsystem only calls here when a register write actually changed a level */
 static void p2k_solPwm(UINT32 sol, UINT32 sol2) {
+  /* The flipper outputs follow the ROM's writes, not the next frame (was 7-20 ms on, 27-34 ms off): the flipper coils
+     aren't chopped, one ~44 ms power pulse, then the hold coil steadily on (see the note on top) */
+  coreGlobals.solenoids2 = (coreGlobals.solenoids2 & ~(UINT32)P2K_FLIPSOLMASK) | (sol2 & (UINT32)P2K_FLIPSOLMASK);
   if (!P2K_PWM_SOL) return;
   core_write_pwm_output_8b(p2k_solIndex(1),  (UINT8) (sol         & 0xff));
   core_write_pwm_output_8b(p2k_solIndex(9),  (UINT8)((sol  >>  8) & 0xff));
@@ -2300,13 +2308,16 @@ static void p2k_initPwm(void) {
       core_set_pwm_output_type(p2k_solIndex(coils[i].num), 1, CORE_MODOUT_BULB_906_20V_DC_WPC);
   }
 
+  /* The flipper coils hold steadily (see p2k_solPwm): a short off latency reports the release, not 60 ms later, as on WPC */
+  for (i = 0; i < 4; i++)
+    coreGlobals.physicOutputState[p2k_solIndex(33) + i].state.sol.switchDownLatency = 0.015f;
+
   p2k_pinmame_set_solenoid_notify(p2k_solPwm);
   p2k_pinmame_set_lamp_notify(p2k_lampPwm);
 
 #if P2K_DEBUG
   /* P2K_PWM=1 turns the integration on for a standalone run, which is otherwise impossible: nothing
-     outside VPinMAME/libpinmame ever sets options.usemodsol, so the code above would never execute
-     and could not be checked */
+     outside VPinMAME/libpinmame ever sets options.usemodsol, so the code above would never execute and could not be checked */
   if (getenv("P2K_PWM")) {
     options.usemodsol |= CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_ENABLE_PHYSOUT_LAMPS;
     fprintf(stderr, "[p2k pwm] PWM integration on: %d solenoids, %d lamps, flashers from the %s table\n",
@@ -2319,7 +2330,7 @@ static void p2k_initPwm(void) {
    behaviour; what it buys is that the machine is identifiable from outside, the way every other generation is */
 static core_tGameData p2kGameData = {
   GEN_P2K, p2k_disp,
-  {P2K_FLIPPERS, 0, /*lampCol*/ 8, /*custSol*/ P2K_CUSTSOL_COUNT,
+  {P2K_FLIPPERS,  0, /*lampCol*/ 8, /*custSol*/ P2K_CUSTSOL_COUNT,
    /*soundBoard*/ 0, /*display*/ 0, /*gameSpecific1/2*/ 0, 0, p2k_getSol},
   NULL,
   {{0}, {0}, {swStartButton, swPlumbTilt, swSlamTilt, swCoinDoorClosed, 0}}

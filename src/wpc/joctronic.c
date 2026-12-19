@@ -29,7 +29,6 @@ static INTERRUPT_GEN(joctronic_vblank) {
     }
   }
   locals.count = (locals.count + 1) % 4;
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(TRUE) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(TRUE); // game enables flippers directly
 }
 
@@ -47,7 +46,7 @@ static void ctc_interrupt(int state) {
 }
 
 static z80ctc_interface ctc_intf = {
-  1,				/* 1 chip */
+  1,			/* 1 chip */
   { 0 },		/* clock (CPU 0 clock) */
   { 0 },		/* timer disables (none) */
   { ctc_interrupt },

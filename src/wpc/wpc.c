@@ -1,5 +1,10 @@
 // license:BSD-3-Clause
 
+// NOTE: the 15 ms off latency of the Fliptronic flipper outputs (physical outputs, MACHINE_INIT(wpc)) relies on the ROM
+//  holding a flipper without gaps. Measured only on pz_f4, pz_f5, dh_lx2, ij_l7, dm_lx4, jm_12r, cv_14, cv_20h, mb_106,
+//  wd_12, jb_10r; a game holding with pulses more than 15 ms apart would flicker. Untested: games driving other coils on
+//  45-48 (Medieval Madness; Strike Master, Hot Shot, Addams Family Values in bowlgames.c), now reported off sooner
+
 #include <stdarg.h>
 #include <time.h>
 #include "driver.h"
@@ -26,9 +31,9 @@
 #define WPC_FAST_FLIP      1
 #define WPC_N_GI           5 // Number of GI lines (5 lines, but 2 are always on WPC95)
 #ifdef PROC_SUPPORT
-#define WPC_INTERFACE_UPD_PER_FRAME      32 // Not sure how PROC handles its input/output so keep the value before interrupt refactoring
+#define WPC_INTERFACE_UPD_PER_FRAME 32 // Not sure how PROC handles its input/output so keep the value before interrupt refactoring
 #else
-#define WPC_INTERFACE_UPD_PER_FRAME       1 // For regular lib/V/PinMame, one interface update at 60Hz should be enough (it's what most other drivers do)
+#define WPC_INTERFACE_UPD_PER_FRAME  1 // For regular lib/V/PinMame, one interface update at 60Hz should be enough (it's what most other drivers do)
 #endif
 
 /*-- Smoothing values --*/
@@ -443,6 +448,31 @@ static void wpc_highres_timer(int param) {
 / This is generated WPC_INTERFACE_UPD_PER_FRAME times per frame (=60*WPC_INTERFACE_UPD_PER_FRAME Hz)
 / to handle overall bookkeeping (switch update, PROC management, smoothing of the solenoids and lamps, ...)
 /--------------------------------------------------------------*/
+/*-- GameOn (solenoid 31) and two of the three J111 GPIO (solenoids 29, 30),
+     as bits 0x0700 of solenoids2 (remapped to 29..31 in core.c) and as outputs 29..31:
+     - before Fliptronics, the real GameOn, driven by the CPU through the high bit of WPC_GILAMPS
+       (CPU board: U4 - J121 / power driver board: J113 - relay - J110 - cabinet switch - J109 / flippers)
+     - from Fliptronics on the flippers are ROM controlled, without a GameOn solenoid: the fast flip RAM flag is a fake
+       one (the client decides whether to use it), else the high bit of WPC_GILAMPS --*/
+static UINT32 wpc_gameOnBits(void) {
+  if (wpc_fastflip_addr == 0) {
+    core_write_pwm_output(CORE_MODOUT_SOL0 + 29 - 1, 3, wpc_data[WPC_GILAMPS] >> 5);
+    return (wpc_data[WPC_GILAMPS] & 0xe0) << 3;
+  }
+  assert(core_gameData->gen & GENWPC_HASFLIPTRON);
+  core_write_pwm_output(CORE_MODOUT_SOL0 + 29 - 1, 2, wpc_data[WPC_GILAMPS] >> 5);
+  core_write_pwm_output(CORE_MODOUT_SOL0 + 31 - 1, 1, wpc_ram[wpc_fastflip_addr] > 0 ? 1 : 0);
+  return ((wpc_data[WPC_GILAMPS] & 0x60) << 3) | (wpc_ram[wpc_fastflip_addr] > 0 ? 0x400 : 0);
+}
+
+/*-- At each publish of the outputs (core_publishHook): GameOn within 1 ms, not every WPC_SOLSMOOTH frames, as FastFlips
+     only flips while it sees GameOn --*/
+static void wpc_publish(void) {
+  const UINT32 bits = wpc_gameOnBits();
+  if ((coreGlobals.solenoids2 & 0x0700) != bits)
+    coreGlobals.solenoids2 = (coreGlobals.solenoids2 & ~0x0700u) | bits;
+}
+
 static INTERRUPT_GEN(wpc_interface_update) {
   #ifdef PROC_SUPPORT
 	 static int gi_last[WPC_N_GI];
@@ -504,35 +534,13 @@ static INTERRUPT_GEN(wpc_interface_update) {
     wpc_data[WPC_SOLENOID1] = wpc_data[WPC_SOLENOID2] = 0;
     wpc_data[WPC_SOLENOID3] = wpc_data[WPC_SOLENOID4] = 0;
 
-    // GameOn Solenoid (solenoid #31) and other state bits (solenoids #29 and #30):
-    // - We always mirror the state of 2 out of the 3 GPIO on J111 to solenoids #29 and #30
-    // - Before fliptronic: real game on solenoid, controlled by CPU through the high bit of WPC_GILAMPS
-    //   CPU board: U4 - J121 / Power driver board: J113 - Relay - J110 - Cabinet switch - J109 / Flippers
-    // - Starting with fliptronic, no GameOn solenoid as flippers are ROM controlled:
-    //   We use state of FastFlip address as a fake GameOn (letting the client decide to use it or not)
-    //   If Fastflip is missing, we default to mirroring the high bit of WPC_GILAMPS
-    // Note that these states are stored in solenoids2 (sol 33..35) but are remapped to solenoid 29..31 in core.c
-    UINT32 sol2;
-    if (wpc_fastflip_addr == 0)
-    {
-      sol2 = (wpc_data[WPC_GILAMPS] & 0xe0) << 3;
-      core_write_pwm_output(CORE_MODOUT_SOL0 + 29 - 1, 3, wpc_data[WPC_GILAMPS] >> 5);
-    }
-    else
-    {
-      assert(core_gameData->gen & GENWPC_HASFLIPTRON);
-      sol2 = (wpc_data[WPC_GILAMPS] & 0x60) << 3;
-      core_write_pwm_output(CORE_MODOUT_SOL0 + 29 - 1, 2, wpc_data[WPC_GILAMPS] >> 5);
-      if (wpc_ram[wpc_fastflip_addr] > 0)
-        sol2 |= 0x400;
-      core_write_pwm_output(CORE_MODOUT_SOL0 + 31 - 1, 1, wpc_ram[wpc_fastflip_addr] > 0 ? 1 : 0);
-    }
+    UINT32 sol2 = wpc_gameOnBits(); // GameOn and J111 GPIO, also refreshed at each publish (wpc_publish)
 
     if (core_gameData->gen & GENWPC_HASFLIPTRON) { // ROM controlled flipper coils when using FlipTronics
       sol2 |= wpclocals.solFlip;
       wpclocals.solFlip = wpclocals.solFlipPulse;
     }
-    else // Wired flippers: core_updateSw and core_updateWiredFlippers own these bits
+    else // Wired flippers: core_updateSw and core_wiredFlippers own these bits
       sol2 |= coreGlobals.solenoids2 & 0xff;
     // One store: hosts poll solenoids2 (GameOn, flipper bits) from their own thread
     coreGlobals.solenoids2 = sol2;
@@ -1150,10 +1158,6 @@ static void wpc_pic_w(int data) {
 /  Generate IRQ interrupt
 /--------------------------*/
 static INTERRUPT_GEN(wpc_irq) {
-  // Before Fliptronics the buttons drive the coils through the GameOn relay.
-  // Sample that circuit every 1.024 ms, even while CPU interrupts are masked.
-  if (core_gameData->gen & (GEN_WPCALPHA_1 | GEN_WPCALPHA_2 | GEN_WPCDMD))
-    core_updateWiredFlippers(wpc_data[WPC_GILAMPS] & 0x80);
   // Only raise line if periodic IRQ is enabled on WPC chip
   if (wpc_data[WPC_ZC_IRQ_ACK] & 0x04)
     cpu_set_irq_line(WPC_CPUNO, M6809_IRQ_LINE, HOLD_LINE);
@@ -1197,6 +1201,7 @@ static MACHINE_INIT(wpc) {
   const size_t romLength = memory_region_length(WPC_ROMREGION);
 
   memset(&wpclocals, 0, sizeof(wpclocals));
+  core_publishHook = wpc_publish;
 
   wpclocals.highres_timer = timer_alloc(wpc_highres_timer);
 
@@ -1273,6 +1278,13 @@ static MACHINE_INIT(wpc) {
      // core_set_pwm_output_type(CORE_MODOUT_SOL0 + 47 - 1, 2, CORE_MODOUT_SOL_2_STATE); // LL flipper
      // core_set_pwm_output_type(CORE_MODOUT_SOL0 + 33 - 1, 2, ((core_gameData->hw.flippers & FLIP_SOL(FLIP_UR)) == 0) ? CORE_MODOUT_NONE : CORE_MODOUT_SOL_2_STATE); // UR flipper
      // core_set_pwm_output_type(CORE_MODOUT_SOL0 + 35 - 1, 2, ((core_gameData->hw.flippers & FLIP_SOL(FLIP_UL)) == 0) ? CORE_MODOUT_NONE : CORE_MODOUT_SOL_2_STATE); // UL flipper
+     // The Fliptronic coils give one power pulse, then hold steadily (see the note on top): a short off latency reports
+     // the release, not 60 ms later. Game specific types below replace it (flashers on 33..36)
+     for (int i = 45; i <= 48; i++)
+        coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + i - 1].state.sol.switchDownLatency = 0.015f;
+     for (int i = 33; i <= 36; i++)
+        if (core_gameData->hw.flippers & FLIP_SOL(i <= 34 ? FLIP_UR : FLIP_UL))
+           coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + i - 1].state.sol.switchDownLatency = 0.015f;
   }
   coreGlobals.nGI = 5;
   core_set_pwm_output_type(CORE_MODOUT_GI0, coreGlobals.nGI, CORE_MODOUT_BULB_44_6_3V_AC);

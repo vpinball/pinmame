@@ -2271,6 +2271,8 @@ static INTERRUPT_GEN(sam_interface_update) {
 	}
 
 	/*-- GameOn for Fast Flips --*/
+	// TODO: sampled once per frame. WPC and Whitestar update theirs at each publish (core_publishHook), but this read
+	//  (cpu_readmem32ledw) needs the CPU memory context, which the publish doesn't have
 	if (samlocals.fastflipaddr > 0 && cpu_readmem32ledw(samlocals.fastflipaddr) == 0x01)
 	{
 		coreGlobals.solenoids2 = 0x10; // Not sure why we do that, but kept as it used to be what is done before 3.6

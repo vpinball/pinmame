@@ -611,7 +611,6 @@ static struct pia6821_interface by35_pia[] = {{
 }};
 
 static INTERRUPT_GEN(by35_irq) {
-    core_updateWiredFlippers(core_getSol(19));
     pia_set_input_ca1(BY35_PIA1, locals.ca11 = !locals.ca11);
 }
 
@@ -858,7 +857,6 @@ MACHINE_DRIVER_START(st200v)
   MDRV_IMPORT_FROM(st300v)
 MACHINE_DRIVER_END
 
-// TODO: Hankin has no IRQ, so its wired flippers are only sampled once per frame (by35_vblank), not by core_updateWiredFlippers (see core.h): by35_zeroCross (200 Hz, every 5 ms) could call it for GEN_HNK
 MACHINE_DRIVER_START(hnk)
   MDRV_IMPORT_FROM(by35)
   MDRV_CPU_MODIFY("mcpu")
@@ -996,7 +994,6 @@ static struct pia6821_interface sam_pia[] = {{
 }};
 
 static INTERRUPT_GEN(sam_display_irq) {
-  core_updateWiredFlippers(core_getSol(19));
   pia_set_input_ca1(1, locals.ca11 = !locals.ca11);
   pia_set_input_cb1(5, !core_getSw(BY35_SWSELFTEST));
 }

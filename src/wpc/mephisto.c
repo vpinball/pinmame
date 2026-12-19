@@ -1306,6 +1306,8 @@ static SWITCH_UPDATE(CIRSA) {
      away from the coil, not the 12 V away from the button's matrix report, so
      a tilted machine still sees the button.  core_updateSw models the coil
      half on its own, from the !locals.inhFlip it is passed. */
+  /* TODO: this runs once per frame (SWITCH_UPDATE), so the ROM sees the flipper buttons 8-17 ms late; move it to the
+     publish of the outputs, like the FLIP_SWNO mirror in core_wiredFlippers */
   if (!meph) {
     const UINT8 butMask = (UINT8)(CORE_SWLLFLIPBUTBIT | CORE_SWLRFLIPBUTBIT);
     const UINT8 but     = (UINT8)((coreGlobals.swMatrix[CORE_FLIPPERSWCOL] ^
@@ -1342,7 +1344,6 @@ static INTERRUPT_GEN(cirsa_vblank) {
      keys when flipEn is true.  It deliberately does NOT touch the flipper
      button switches, which the real machine still reads while tilted.  Same
      shape as gts1.c:112, gts80.c:91-108, s11.c:358, alvg.c:558, zac.c:78. */
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(!locals.inhFlip) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(!locals.inhFlip);
   {
     /* All EIGHT bits, and for BOTH games.  Each ROM numbers eight quick
@@ -1362,8 +1363,7 @@ static INTERRUPT_GEN(cirsa_vblank) {
          cirsa_p1_in's block comment); the contacts reach the CPU only through
          IC11, latched here, which ISR_QuickContacts reads back over IC9 Port
          B 100 times a second.  Re-reading an unchanged latch costs nothing:
-         the ROM's consumer at 0xC8E7 is an edge detector on its own mirror of
-         the byte. */
+         the ROM's consumer at 0xC8E7 is an edge detector on its own mirror of the byte. */
     }
   }
 }
@@ -1412,10 +1412,10 @@ static struct AY8910interface cirsa_ay8910Int = {
 };
 
 static struct YM3812interface cirsa_ym3812Int = {
-  1,						/* 1 chip */
-  3579545,					/* NTSC clock */
-  { 50 },					/* volume */
-  { ym3812_irq },			/* IRQ Callback */
+  1,			/* 1 chip */
+  3579545,		/* NTSC clock */
+  { 50 },		/* volume */
+  { ym3812_irq },/* IRQ Callback */
 };
 
 static struct DACinterface cirsa_dacInt = { 1, { 50 }, { 1 }}; // DC offset correction: the output is AC-coupled
@@ -1458,9 +1458,9 @@ static WRITE_HANDLER(bank_w) {
   static const UINT8 cirsa_cst[8] = { 3, 2, 1, 0, 4, 0, 0, 0 };
   UINT32 off;
 
-  if (core_gameData->hw.gameSpecific1)          /* Mephisto: 8 x 27256 */
+  if (core_gameData->hw.gameSpecific1) /* Mephisto: 8 x 27256 */
     off = (data & 0x07) * 0x8000;
-  else                                          /* Sport 2000: 5 x 27512 */
+  else                                 /* Sport 2000: 5 x 27512 */
     off = cirsa_cst[data & 0x07] * 0x10000 + (((data >> 3) & 1) * 0x8000);
 
   cpu_setbank(1, memory_region(REGION_SOUND1) + off);

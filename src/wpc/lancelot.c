@@ -56,7 +56,6 @@ static INTERRUPT_GEN(LANCELOT_vblank) {
     coreGlobals.solenoids &= 0xffff0000;
   }
 
-  // TODO: wired flippers only sampled once per frame: also call core_updateWiredFlippers(core_getSol(17)) from a ~1 ms periodic interrupt, if any (see core.h)
   core_updateSw(core_getSol(17));
 }
 
