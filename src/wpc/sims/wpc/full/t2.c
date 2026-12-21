@@ -586,6 +586,19 @@ WPCS_SOUNDROM222(   "t2_u18.l3",   CRC(2280bdd0) SHA1(ea94265cb8291ee427e0a2119d
                     "u14-nsty.rom",CRC(b4d64152) SHA1(03a828cef8b067d4da058fd3a1e972265a72f10a))
 WPC_ROMEND
 
+WPC_ROMSTART(t2,l8f,"terminator2_l8f.rom",0x80000,CRC(1d26aeeb) SHA1(bfb85caccc31eea9eec1c0543d5f4526004d5d5d))
+WPCS_SOUNDROM222("t2_u18.l3",CRC(2280bdd0) SHA1(ea94265cb8291ee427e0a2119d901ba1eb50d8ee),
+                 "t2_u15.l3",CRC(dad03ad1) SHA1(7c200f9a6564d751e5aa9b1ba84363b221502770),
+                 "t2_u14.l3",CRC(9addc9dc) SHA1(847bb027f6b9167cbbaa13f1af50d61e0c69f01f))
+WPC_ROMEND
+
+// based on L-8.3, so uses its profanity U14
+WPC_ROMSTART(t2,l9,"terminator2_l9_b1.rom",0x80000,CRC(da5a74b9) SHA1(33c0946aaad417d116eae1212e4519dfdbe0164d))
+WPCS_SOUNDROM222(   "t2_u18.l3",   CRC(2280bdd0) SHA1(ea94265cb8291ee427e0a2119d901ba1eb50d8ee),
+                    "t2_u15.l3",   CRC(dad03ad1) SHA1(7c200f9a6564d751e5aa9b1ba84363b221502770),
+                    "u14-nsty.rom",CRC(b4d64152) SHA1(03a828cef8b067d4da058fd3a1e972265a72f10a))
+WPC_ROMEND
+
 WPC_ROMSTART(t2,l4,"u6-l4.rom",0x40000,CRC(4d8b894d) SHA1(218b3628e7709c329c2030a5391ded60301aad26))
 WPCS_SOUNDROM222("t2_u18.l3",CRC(2280bdd0) SHA1(ea94265cb8291ee427e0a2119d901ba1eb50d8ee),
                  "t2_u15.l3",CRC(dad03ad1) SHA1(7c200f9a6564d751e5aa9b1ba84363b221502770),
@@ -652,6 +665,8 @@ CORE_CLONEDEF(t2,l81,l8,"Terminator 2: Judgment Day (L-81 Attract Sound patch)",
 CORE_CLONEDEF(t2,l82,l8,"Terminator 2: Judgment Day (L-82 Attract Score patch)",1991,"Williams",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,l83,l8,"Terminator 2: Judgment Day (L-83 Profanity, bugfix/MOD, LED Ghost Fix)",2022,"Williams/MOD",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,l84,l8,"Terminator 2: Judgment Day (L-84 Profanity, bugfix/MOD, LED Ghost Fix)",2023,"Williams/MOD",wpc_mDMDS,0)
+CORE_CLONEDEF(t2,l8f,l8,"Terminator 2: Judgment Day (L-8F bugfix MOD)",2026,"Williams/myPinballs",wpc_mDMDS,0) // L-8 plus the first three L-83/9 fixes (mypinballs.com/new/wpc.jsp)
+CORE_CLONEDEF(t2,l9,l8,"Terminator 2: Judgment Day (L-83/9 B1 Profanity, bugfix MOD)",2026,"Williams/myPinballs",wpc_mDMDS,0) // based on L-8.3: fixes target bank double count, gun miss in multiball, lock in last 2s of jackpot timer, drop target vs. ball search (mypinballs.com/new/wpc.jsp)
 CORE_CLONEDEF(t2,l6,l8,"Terminator 2: Judgment Day (L-6)",1991,"Williams",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,d6,l8,"Terminator 2: Judgment Day (D-6 LED Ghost Fix)",1991,"Williams",wpc_mDMDS,0)
 CORE_CLONEDEF(t2,p2f,l8,"Terminator 2: Judgment Day (P-2F Profanity)",1991,"Williams",wpc_mDMDS,0) // Prototype ?? Software rev. 2.09 matches L-6, named 'Home 1.0'

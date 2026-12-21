@@ -37,10 +37,9 @@ static struct {
 
    While the grant is outstanding CPU M is tri-stated, so it is suspended with
    SUSPEND_REASON_SPIN and eatcycles set: its local time advances but it executes
-   nothing, which is what losing the bus costs it.  SPIN is not one of the
-   reasons cpu_getstatus() tests, so the periodic and vblank timers hung off
-   CPU M keep running -- jeutel_irq drives CPU E's interrupt line, and stopping
-   it would stall the machine. */
+   nothing, which is what losing the bus costs it.  SPIN is not one of the reasons
+   cpu_getstatus() tests, so the periodic and vblank timers hung off CPU M keep running --
+   jeutel_irq drives CPU E's interrupt line, and stopping it would stall the machine */
 static void jeutel_bus_grant(void) {
   if (!locals.busGranted) {
     locals.busGranted = 1;

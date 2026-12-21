@@ -215,8 +215,11 @@ static WRITE_HANDLER(out1_n) {
     case 3:
       locals.digitSel = data ^ 0x0f;
       if (locals.digitSel > 1) { // score displays
-        coreGlobals.segments[(locals.digitSel-2)*2].w = core_bcd2seg7[locals.n2data >> 4];
-        coreGlobals.segments[(locals.digitSel-2)*2 + 1].w = core_bcd2seg7[locals.n2data & 0x0f];
+        const int seg = (locals.digitSel-2)*2;
+        UINT16 hi = core_bcd2seg7[locals.n2data >> 4];
+        if (seg == 2 || seg == 8 || seg == 12 || seg == 16) hi |= 0x80; // comma set before the store: hosts poll segments from their own thread
+        coreGlobals.segments[seg].w = hi;
+        coreGlobals.segments[seg + 1].w = core_bcd2seg7[locals.n2data & 0x0f];
         coreGlobals.segments[2].w |= 0x80;
         coreGlobals.segments[8].w |= 0x80;
         coreGlobals.segments[12].w |= 0x80;

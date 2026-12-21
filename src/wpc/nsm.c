@@ -30,7 +30,7 @@ Then press '9' to end the test menu.
 Now one can insert coins and start the game.
 
 Remember to close the Outhole.
-For cosflnsm and gamesnsm its Nr. 75 (X-F via keyboard).
+For cosflnsm and gamesnsm its Nr. 76 (75 is the left flipper).
 For firebird its in addition Nr. 25 (R-A), 2-Baller.
 */
 
@@ -39,6 +39,7 @@ For firebird its in addition Nr. 25 (R-A), 2-Baller.
 #include "machine/4094.h"
 #include "core.h"
 #include "sim.h"
+#include "snd_cmd.h"
 
 static struct {
   core_tSeg segments;
@@ -234,7 +235,7 @@ static WRITE_HANDLER(we600) {
 
 static WRITE_HANDLER(w7f80) {
   coreGlobals.tmpLampMatrix[8] = (coreGlobals.tmpLampMatrix[8] & 0xfe) | data;
-  coreGlobals.lampMatrix[8] = coreGlobals.tmpLampMatrix[8];
+  coreGlobals.lampMatrix[8]    =  coreGlobals.tmpLampMatrix[8];
 }
 
 static WRITE_HANDLER(w7fc0) {
@@ -248,9 +249,9 @@ static MEMORY_READ_START(readmem)
 MEMORY_END
 
 static MEMORY_WRITE_START(writemem)
-  { 0xe600, 0xe601, we600 }, // reports test error "br failed" if this RAM address is always writable!
+  { 0xe600, 0xe601, we600 },	// reports test error "br failed" if this RAM address is always writable!
   { 0xe000, 0xe7ff, MWA_RAM, &generic_nvram, &generic_nvram_size},
-  { 0xe800, 0xefff, MWA_RAM }, // not needed / equipped on most games, can't hurt to have it
+  { 0xe800, 0xefff, MWA_RAM },	// not needed / equipped on most games, can't hurt to have it
   { 0xffec, 0xffec, ay8912_0_ctrl_w },
   { 0xffed, 0xffed, ay8912_0_data_w },
   { 0xffee, 0xffee, ay8912_1_ctrl_w },
@@ -258,7 +259,7 @@ static MEMORY_WRITE_START(writemem)
 MEMORY_END
 
 static PORT_WRITE_START( writeport )
-  { 0x0f70, 0x0f7f, MWA_NOP },  // internal registers
+  { 0x0f70, 0x0f7f, MWA_NOP },	// internal registers
   { 0x7f80, 0x7f80, w7f80 },	// ???
   { 0x7fb0, 0x7fbf, cru_w },
   { 0x7fc0, 0x7fc0, w7fc0 },	// ???
@@ -276,9 +277,58 @@ static PORT_READ_START( readport )
   { 0xff0, 0xfff, cru_r },
 PORT_END
 
+/* Sound commands for AltSound.  There is no sound board: the TMS9995 plays its sounds on the
+   two AY8912 itself, from sound scripts that a player in an interrupt routine walks through,
+   one script at a time per chip (R6 = 0 or 2 below).  The game asks for a sound by storing the
+   address of its script in a request word, "MOV Rn,@req(Rm); CLR @cur(Rm)", after comparing it
+   with the sound that is playing (a lower address wins).  The player takes the request
+   ("MOV @req(R6),R4; JEQ; MOV @req(R6),@cur(R6); CLR @req(R6)") and plays it; it also stores
+   to the request word itself, to chain scripts, but never from the game's routine.  So the
+   sound command is the script address that the game's store writes (wider than 8 bits, see
+   snd_cmd_log() for how AltSound takes it).
+   The request word and the game's store are read from the program, where both have this shape.
+   The TMS9995 core has no previous PC: during the store, the PC is already past the store's two words */
+static struct {
+  int req;  // address of the request word of the first chip, 0 = not found
+  int pc;   // the game's store, plus 4
+} nsmCmd;
+
+static WRITE_HANDLER(nsm_req_w) {
+  UINT8 *ram = memory_region(REGION_CPU1);
+  ram[nsmCmd.req + offset] = data;
+  /* a word is written high byte first, so it is complete with the odd byte */
+  if ((offset & 1) && activecpu_get_pc() == nsmCmd.pc && (ram[nsmCmd.req + offset - 1] || data))
+    snd_cmd_log(0, (ram[nsmCmd.req + offset - 1] << 8) | data);
+}
+
+static void nsm_findPlayer(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a, cur = 0;
+  memset(&nsmCmd, 0, sizeof(nsmCmd));
+  /* C1 26 req 13 xx C9 A6 req cur 04 E6 req */
+  for (a = 0; a < 0x8000 - 16 && !cur; a++)
+    if (rom[a] == 0xc1 && rom[a+1] == 0x26 && rom[a+4] == 0x13 && rom[a+6] == 0xc9 && rom[a+7] == 0xa6 &&
+        rom[a+12] == 0x04 && rom[a+13] == 0xe6 && !memcmp(rom + a + 2, rom + a + 8, 2) && !memcmp(rom + a + 2, rom + a + 14, 2)) {
+      nsmCmd.req = (rom[a+2] << 8) | rom[a+3];
+      cur = (rom[a+10] << 8) | rom[a+11];
+    }
+  if (!cur || nsmCmd.req < 0xe000 || nsmCmd.req > 0xe7fc)
+    return;
+  /* C8 8x req 04 Ex cur */
+  for (a = 0; a < 0x8000 - 8; a++)
+    if (rom[a] == 0xc8 && (rom[a+1] & 0xf0) == 0x80 && rom[a+2] == (nsmCmd.req >> 8) && rom[a+3] == (nsmCmd.req & 0xff) &&
+        rom[a+4] == 0x04 && (rom[a+5] & 0xf0) == 0xe0 && rom[a+6] == (cur >> 8) && rom[a+7] == (cur & 0xff)) {
+      nsmCmd.pc = a + 4;
+      install_mem_write_handler(0, nsmCmd.req, nsmCmd.req + 3, nsm_req_w);
+      return;
+    }
+  nsmCmd.req = 0;
+}
+
 static MACHINE_INIT(nsm) {
   memset(&locals, 0, sizeof(locals));
   HC4094_init(&hc4094nsm);
+  nsm_findPlayer();
 }
 
 static MACHINE_RESET(nsm) {

@@ -771,6 +771,7 @@ static struct {
   void      *timers[5];    // allocated timers
   int       flipTimer[4];  // time since flipper was activated (used for EOS simulation)
   UINT8     flipMask;      // Flipper bits used for flippers
+  int       wiredFlipEn;   // relay enable of hardwired flippers, as the driver last passed it to core_updateSw
   int       firstSimRow, maxSimRows; // space available for simulator
   int       solLog[4];
   int       solLogCount;
@@ -811,6 +812,10 @@ static struct {
     {
         return (int)_InterlockedIncrement((volatile long*)ptr);
     }
+    static inline void atomic_compare_exchange_int(volatile int* ptr, int expected, int value)
+    {
+        _InterlockedCompareExchange((volatile long*)ptr, (long)value, (long)expected);
+    }
 #elif defined(__GNUC__) || defined(__clang__)
 #if defined(__MINGW32__) && defined(__GNUC__) && (__GNUC__ < 4) // non-atomic, but at least compiles
     static inline int atomic_exchange_int(volatile int *ptr, int value)
@@ -824,6 +829,10 @@ static struct {
         *ptr += 1;
         return *ptr;
     }
+    static inline void atomic_compare_exchange_int(volatile int* ptr, int expected, int value)
+    {
+        if (*ptr == expected) *ptr = value;
+    }
 #else
     static inline int atomic_exchange_int(volatile int *ptr, int value)
     {
@@ -833,10 +842,94 @@ static struct {
     {
         return __atomic_add_fetch(ptr, 1, __ATOMIC_SEQ_CST);
     }
+    static inline void atomic_compare_exchange_int(volatile int* ptr, int expected, int value)
+    {
+        __atomic_compare_exchange_n(ptr, &expected, value, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST);
+    }
 #endif
 #else
     #error Unsupported compiler
 #endif
+
+/*-- See core.h. Compare-and-swap: neither thread loses the other's change to the column, and an unchanged switch never reads as changed in between --*/
+UINT8 core_setSwBits(int col, UINT8 mask, UINT8 bits) {
+  volatile UINT8 * const ptr = &coreGlobals.swMatrix[col];
+  UINT8 old = *ptr;
+  for (;;) {
+    const UINT8 upd = (UINT8)((old & ~mask) | (bits & mask));
+    UINT8 seen;
+    if (upd == old)
+      return old;
+#if defined(_MSC_VER)
+    seen = (UINT8)_InterlockedCompareExchange8((volatile char *)ptr, (char)upd, (char)old);
+#elif defined(__MINGW32__) && defined(__GNUC__) && (__GNUC__ < 4) // non-atomic, but at least compiles
+    seen = *ptr; if (seen == old) *ptr = upd;
+#else
+    seen = old;
+    if (__atomic_compare_exchange_n(ptr, &seen, upd, 0, __ATOMIC_SEQ_CST, __ATOMIC_SEQ_CST))
+      return old;
+#endif
+    if (seen == old)
+      return old;
+    old = seen;
+  }
+}
+
+#if defined(_MSC_VER)
+#define CORE_THREAD_LOCAL __declspec(thread)
+#elif defined(__MINGW32__) && defined(__GNUC__) && !defined(__clang__) && (__GNUC__ < 4 || (__GNUC__ == 4 && __GNUC_MINOR__ < 3))
+#define CORE_THREAD_LOCAL // no TLS on MinGW before GCC 4.3: only standalone PinMAME is built there, without client threads
+#else
+#define CORE_THREAD_LOCAL __thread // a keyword, not a macro: #if defined(__thread) is always false
+#endif
+// Integration of the physical outputs runs on the emulation thread only, see core_publish_pwm_outputs
+static CORE_THREAD_LOCAL int core_on_emulation_thread = 0;
+
+// An int read with acquire ordering, for the published outputs' sequence
+static inline int atomic_load_int(volatile int* ptr)
+{
+#if defined(_MSC_VER)
+   return (int)_InterlockedOr((volatile long*)ptr, 0);
+#elif defined(__MINGW32__) && defined(__GNUC__) && (__GNUC__ < 4)
+   return *ptr;
+#else
+   return __atomic_load_n(ptr, __ATOMIC_ACQUIRE);
+#endif
+}
+
+/*-- The published outputs (see core.h). The emulation thread is the only writer: it makes the sequence odd, writes,
+     and makes it even again (core_publish_outputs); a reader copies them while the sequence is even and unchanged.
+     Each host thread keeps its copy, allocated on its first read, so the reads of one poll see a single publish --*/
+static core_tOutputs core_pubOutputs;
+static volatile int core_pubOutputsSeq;
+static CORE_THREAD_LOCAL core_tOutputs* core_threadOutputs;
+static CORE_THREAD_LOCAL int core_threadOutputsSeq;
+
+void (*core_publishHook)(void) = NULL;
+
+const core_tOutputs* core_outputs(void) {
+  if (core_on_emulation_thread)
+    return &core_pubOutputs; // its own last publish
+  if (core_threadOutputs == NULL) {
+    // TODO: never freed: each host thread that ever reads the outputs keeps its copy (~14 KB) after it ends
+    core_threadOutputs = (core_tOutputs*)calloc(1, sizeof(core_tOutputs));
+    if (core_threadOutputs == NULL)
+      return &core_pubOutputs;
+    core_threadOutputsSeq = -1;
+  }
+  for (;;) {
+    const int seq = atomic_load_int(&core_pubOutputsSeq);
+    if (seq == core_threadOutputsSeq)
+      return core_threadOutputs;
+    if (seq & 1) // being written, for microseconds
+      continue;
+    memcpy(core_threadOutputs, &core_pubOutputs, sizeof(core_tOutputs));
+    if (atomic_load_int(&core_pubOutputsSeq) == seq) {
+      core_threadOutputsSeq = seq;
+      return core_threadOutputs;
+    }
+  }
+}
 
 /*-------------------------------
 /  Initialize the game palette
@@ -1830,117 +1923,62 @@ VIDEO_UPDATE(core_gen) {
   video_update_core_status(bitmap, cliprect);
 }
 
-/*---------------------
-/  Update all switches
-/----------------------*/
-void core_updateSw(int flipEn) {
-  /*-- handle flippers--*/
+static UINT8 wiredFlipperBits(UINT8 switches, int enabled) {
+  if (!enabled) return 0;
+  return ((switches & CORE_SWLLFLIPBUTBIT) ? CORE_LLFLIPSOLBITS : 0)
+       | ((switches & CORE_SWLRFLIPBUTBIT) ? CORE_LRFLIPSOLBITS : 0);
+}
+
+static int reportPhysicalSolenoids(void) {
+  return coreGlobals.nSolenoids &&
+    ((options.usemodsol & (CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_FORCE_ON)) ||
+     ((core_gameData->gen & (GEN_ALLWPC | GEN_SAM)) && (options.usemodsol & CORE_MODOUT_ENABLE_MODSOL)));
+}
+
+static int flipperSwCol(void) {
+  return (core_gameData->gen & (GEN_GTS3 | GEN_SPA | GEN_ALVG | GEN_ALVG_DMD2 | GEN_WICO)) ? 15 : CORE_FLIPPERSWCOL;
+}
+
+/*-- The cabinet flipper buttons between the frames, at each publish of the outputs (at most every 1 ms): the CPU's flipper
+     switches (FLIP_SWNO, all machines) follow them, and the coil bits of hardwired flippers, with the relay enable
+     core_updateSw got last. With the keyboard, core_updateSw alone does it --*/
+static void core_wiredFlippers(void) {
   const int flip = core_gameData->hw.flippers;
-  const int flipSwCol = (core_gameData->gen & (GEN_GTS3 | GEN_SPA | GEN_ALVG | GEN_ALVG_DMD2 | GEN_WICO)) ? 15 : CORE_FLIPPERSWCOL;
-  int inports[CORE_MAXPORTS];
-  UINT8 swFlip;
+  if (g_fHandleKeyboard) return;
+#ifdef PROC_SUPPORT
+  if (coreGlobals.p_rocEn) return; // the real machine's
+#endif
+  const int col = flipperSwCol();
+  const UINT8 buttons = coreGlobals.swMatrix[col] ^ coreGlobals.invSw[col];
+  if (FLIP_SWL(flip) && !core_getSw(FLIP_SWL(flip)) != !(buttons & CORE_SWLLFLIPBUTBIT))
+    core_setSw(FLIP_SWL(flip), buttons & CORE_SWLLFLIPBUTBIT);
+  if (FLIP_SWR(flip) && !core_getSw(FLIP_SWR(flip)) != !(buttons & CORE_SWLRFLIPBUTBIT))
+    core_setSw(FLIP_SWR(flip), buttons & CORE_SWLRFLIPBUTBIT);
+  if (coreGlobals.hasModulatedFlippers || (flip & FLIP_SOL(FLIP_L))) return; // CPU controlled coils
+  const UINT32 mask = CORE_LLFLIPSOLBITS | CORE_LRFLIPSOLBITS;
+  const UINT32 bits = wiredFlipperBits(buttons, locals.wiredFlipEn);
+  if ((coreGlobals.solenoids2 & mask) != bits)
+    coreGlobals.solenoids2 = (coreGlobals.solenoids2 & ~mask) | bits;
+}
+
+/*-- Report the solenoids that changed (OnSolenoid, the on-screen log, mechanical samples), at each publish of the outputs
+     (frame = 0) and once per frame (frame = 1, core_updateSw). libpinmame reports each level of a physical output; an analog
+     one (bulb or LED model, modulated coil such as SPIKE 1's flippers) at a publish only when it turns on or off --*/
+void core_update_pwm_output_pulse(const double now, const int index, const int isFlip, const int state);
+static void core_reportSolenoids(int frame) {
   int ii;
-
-  if (g_fHandleKeyboard) {
-    const int n = CORE_COREINPORT+(coreData->coreDips+31)/16;
-    for (ii = 0; ii < n; ii++)
-      inports[ii] = readinputport(ii);
-
-    /*-- buttons --*/
-    swFlip = 0;
-    if (inports[CORE_FLIPINPORT] & CORE_LLFLIPKEY) swFlip |= CORE_SWLLFLIPBUTBIT;
-    if (inports[CORE_FLIPINPORT] & CORE_LRFLIPKEY) swFlip |= CORE_SWLRFLIPBUTBIT;
-    if (locals.flipMask & CORE_SWULFLIPBUTBIT) {    /* have UL switch */
-      if (flip & FLIP_BUT(FLIP_UL))
-        { if (inports[CORE_FLIPINPORT] & CORE_ULFLIPKEY) swFlip |= CORE_SWULFLIPBUTBIT; }
-      else
-        { if (inports[CORE_FLIPINPORT] & CORE_LLFLIPKEY) swFlip |= CORE_SWULFLIPBUTBIT; }
-    }
-    if (locals.flipMask & CORE_SWURFLIPBUTBIT) {    /* have UR switch */
-      if (flip & FLIP_BUT(FLIP_UR))
-        { if (inports[CORE_FLIPINPORT] & CORE_URFLIPKEY) swFlip |= CORE_SWURFLIPBUTBIT; }
-      else
-        { if (inports[CORE_FLIPINPORT] & CORE_LRFLIPKEY) swFlip |= CORE_SWURFLIPBUTBIT; }
-    }
-  }
-  else
-    swFlip = (coreGlobals.swMatrix[flipSwCol] ^ coreGlobals.invSw[flipSwCol]) & (CORE_SWULFLIPBUTBIT|CORE_SWURFLIPBUTBIT|CORE_SWLLFLIPBUTBIT|CORE_SWLRFLIPBUTBIT);
-
-#ifdef PROC_SUPPORT
-  /*-- Only handle flipper switches if we're not in a real game, otherwise they --*/
-  /*-- will get physically activated anyway */
-  if (!coreGlobals.p_rocEn) {
-#endif
-
-    /*-- set switches in matrix for non-fliptronic games --*/
-    if (FLIP_SWL(flip)) core_setSw(FLIP_SWL(flip), swFlip & CORE_SWLLFLIPBUTBIT);
-    if (FLIP_SWR(flip)) core_setSw(FLIP_SWR(flip), swFlip & CORE_SWLRFLIPBUTBIT);
-#ifdef PROC_SUPPORT
-  }
-#endif
-
-  /*-- fake solenoids if not CPU controlled --*/
-  if ((flip & FLIP_SOL(FLIP_L)) == 0) {
-    coreGlobals.solenoids2 &= 0xffffff00;
-    if (flipEn) {
-      if (swFlip & CORE_SWLLFLIPBUTBIT) coreGlobals.solenoids2 |= CORE_LLFLIPSOLBITS;
-      if (swFlip & CORE_SWLRFLIPBUTBIT) coreGlobals.solenoids2 |= CORE_LRFLIPSOLBITS;
-    }
-  }
-
-  /*-- EOS switches --*/
-  if (locals.flipMask & CORE_SWULFLIPEOSBIT) {
-    if (core_getSol(sULFlip)) locals.flipTimer[0] += 1;
-    else                      locals.flipTimer[0] = 0;
-    if (locals.flipTimer[0] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWULFLIPEOSBIT;
-  }
-  if (locals.flipMask & CORE_SWURFLIPEOSBIT) {
-    if (core_getSol(sURFlip)) locals.flipTimer[1] += 1;
-    else                      locals.flipTimer[1] = 0;
-    if (locals.flipTimer[1] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWURFLIPEOSBIT;
-  }
-  if (locals.flipMask & CORE_SWLLFLIPEOSBIT) {
-    if (core_getSol(sLLFlip)) locals.flipTimer[2] += 1;
-    else                      locals.flipTimer[2] = 0;
-    if (locals.flipTimer[2] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWLLFLIPEOSBIT;
-  }
-  if (locals.flipMask & CORE_SWLRFLIPEOSBIT) {
-    if (core_getSol(sLRFlip)) locals.flipTimer[3] += 1;
-    else                      locals.flipTimer[3] = 0;
-    if (locals.flipTimer[3] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWLRFLIPEOSBIT;
-  }
-  coreGlobals.swMatrix[flipSwCol] = (coreGlobals.swMatrix[flipSwCol]         & ~locals.flipMask) |
-                                    ((swFlip ^ coreGlobals.invSw[flipSwCol]) &  locals.flipMask);
-
-  /*-- update core dependent switches --*/
-  if (coreData->updSw)  coreData->updSw(g_fHandleKeyboard ? inports : NULL);
-
-  /*-- update game dependent switches --*/
-  if (g_fHandleMechanics) {
-    if (core_gameData->hw.handleMech) core_gameData->hw.handleMech(g_fHandleMechanics);
-  }
-
-  /*-- run simulator --*/
-  if (coreGlobals.simAvail)
-    sim_run(inports, CORE_COREINPORT+(coreData->coreDips+31)/16,
-            (inports[CORE_SIMINPORT] & SIM_SWITCHKEY) == 0,
-            (SIM_BALLS(inports[CORE_SIMINPORT])));
-
-  /*-- Report changed solenoids --*/
-  if (coreGlobals.nSolenoids && 
-     ((options.usemodsol & (CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_FORCE_ON)) || ((core_gameData->gen & (GEN_ALLWPC | GEN_SAM)) && (options.usemodsol & CORE_MODOUT_ENABLE_MODSOL)) ))
+  if (reportPhysicalSolenoids())
   {
     float state[CORE_MODOUT_SOL_MAX];
-    #if defined(VPINMAME) || defined(LIBPINMAME)
-    // These builds only integrate on client request (see VIDEO_UPDATE): integrate here, or a client only listening to OnSolenoid would see no change
-    // (serialized with the client's integrations by the lock in core_update_pwm_outputs)
-    core_update_pwm_solenoids();
-    #endif
     core_getAllPhysicSols(state);
     for (ii = 1; ii <= coreGlobals.nSolenoids; ii++) {
       UINT8 v = saturatedByte(state[ii - 1]);
       if (v != locals.lastPhysicsOutput[CORE_MODOUT_SOL0 + ii - 1]) {
         #ifdef LIBPINMAME
+        const core_tPhysicOutput* const output = &coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + ii - 1];
+        if (!frame && output->integrator != &core_update_pwm_output_sol_2_state && output->integrator != &core_update_pwm_output_pulse
+            && (v != 0) == (locals.lastPhysicsOutput[CORE_MODOUT_SOL0 + ii - 1] != 0))
+          continue;
         OnSolenoid(ii, v);
         #else
         // On above half; 2 state solenoids above 0, as their onValue may be below 1 (Capcom flipper strength)
@@ -2001,6 +2039,104 @@ void core_updateSw(int flipEn) {
       allSol >>= 1;
     }
   }
+}
+
+/*---------------------
+/  Update all switches
+/----------------------*/
+void core_updateSw(int flipEn) {
+  /*-- handle flippers--*/
+  locals.wiredFlipEn = flipEn; // for core_wiredFlippers between the frames
+  const int flip = core_gameData->hw.flippers;
+  const int flipSwCol = flipperSwCol();
+  int inports[CORE_MAXPORTS];
+  UINT8 swFlip;
+  int ii;
+
+  if (g_fHandleKeyboard) {
+    const int n = CORE_COREINPORT+(coreData->coreDips+31)/16;
+    for (ii = 0; ii < n; ii++)
+      inports[ii] = readinputport(ii);
+
+    /*-- buttons --*/
+    swFlip = 0;
+    if (inports[CORE_FLIPINPORT] & CORE_LLFLIPKEY) swFlip |= CORE_SWLLFLIPBUTBIT;
+    if (inports[CORE_FLIPINPORT] & CORE_LRFLIPKEY) swFlip |= CORE_SWLRFLIPBUTBIT;
+    if (locals.flipMask & CORE_SWULFLIPBUTBIT) {    /* have UL switch */
+      if (flip & FLIP_BUT(FLIP_UL))
+        { if (inports[CORE_FLIPINPORT] & CORE_ULFLIPKEY) swFlip |= CORE_SWULFLIPBUTBIT; }
+      else
+        { if (inports[CORE_FLIPINPORT] & CORE_LLFLIPKEY) swFlip |= CORE_SWULFLIPBUTBIT; }
+    }
+    if (locals.flipMask & CORE_SWURFLIPBUTBIT) {    /* have UR switch */
+      if (flip & FLIP_BUT(FLIP_UR))
+        { if (inports[CORE_FLIPINPORT] & CORE_URFLIPKEY) swFlip |= CORE_SWURFLIPBUTBIT; }
+      else
+        { if (inports[CORE_FLIPINPORT] & CORE_LRFLIPKEY) swFlip |= CORE_SWURFLIPBUTBIT; }
+    }
+  }
+  else
+    swFlip = (coreGlobals.swMatrix[flipSwCol] ^ coreGlobals.invSw[flipSwCol]) & (CORE_SWULFLIPBUTBIT|CORE_SWURFLIPBUTBIT|CORE_SWLLFLIPBUTBIT|CORE_SWLRFLIPBUTBIT);
+
+#ifdef PROC_SUPPORT
+  /*-- Only handle flipper switches if we're not in a real game, otherwise they --*/
+  /*-- will get physically activated anyway */
+  if (!coreGlobals.p_rocEn) {
+#endif
+
+    /*-- set switches in matrix for non-fliptronic games --*/
+    if (FLIP_SWL(flip)) core_setSw(FLIP_SWL(flip), swFlip & CORE_SWLLFLIPBUTBIT);
+    if (FLIP_SWR(flip)) core_setSw(FLIP_SWR(flip), swFlip & CORE_SWLRFLIPBUTBIT);
+#ifdef PROC_SUPPORT
+  }
+#endif
+
+  /*-- fake solenoids if not CPU controlled --*/
+  if ((flip & FLIP_SOL(FLIP_L)) == 0) {
+    coreGlobals.solenoids2 = (coreGlobals.solenoids2 & 0xffffff00) | wiredFlipperBits(swFlip, flipEn);
+  }
+
+  /*-- EOS switches --*/
+  if (locals.flipMask & CORE_SWULFLIPEOSBIT) {
+    if (core_getSol(sULFlip)) locals.flipTimer[0] += 1;
+    else                      locals.flipTimer[0] = 0;
+    if (locals.flipTimer[0] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWULFLIPEOSBIT;
+  }
+  if (locals.flipMask & CORE_SWURFLIPEOSBIT) {
+    if (core_getSol(sURFlip)) locals.flipTimer[1] += 1;
+    else                      locals.flipTimer[1] = 0;
+    if (locals.flipTimer[1] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWURFLIPEOSBIT;
+  }
+  if (locals.flipMask & CORE_SWLLFLIPEOSBIT) {
+    if (core_getSol(sLLFlip)) locals.flipTimer[2] += 1;
+    else                      locals.flipTimer[2] = 0;
+    if (locals.flipTimer[2] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWLLFLIPEOSBIT;
+  }
+  if (locals.flipMask & CORE_SWLRFLIPEOSBIT) {
+    if (core_getSol(sLRFlip)) locals.flipTimer[3] += 1;
+    else                      locals.flipTimer[3] = 0;
+    if (locals.flipTimer[3] >= CORE_FLIPSTROKETIME) swFlip |= CORE_SWLRFLIPEOSBIT;
+  }
+  // Outside keyboard mode the buttons are the host's: write back only the EOS bits, or a host change since the read above is undone
+  core_setSwBits(flipSwCol, (UINT8)(g_fHandleKeyboard ? locals.flipMask : (locals.flipMask & (CORE_SWULFLIPEOSBIT | CORE_SWURFLIPEOSBIT | CORE_SWLLFLIPEOSBIT | CORE_SWLRFLIPEOSBIT))),
+                 (UINT8)(swFlip ^ coreGlobals.invSw[flipSwCol]));
+
+  /*-- update core dependent switches --*/
+  if (coreData->updSw)  coreData->updSw(g_fHandleKeyboard ? inports : NULL);
+
+  /*-- update game dependent switches --*/
+  if (g_fHandleMechanics) {
+    if (core_gameData->hw.handleMech) core_gameData->hw.handleMech(g_fHandleMechanics);
+  }
+
+  /*-- run simulator --*/
+  if (coreGlobals.simAvail)
+    sim_run(inports, CORE_COREINPORT+(coreData->coreDips+31)/16,
+            (inports[CORE_SIMINPORT] & SIM_SWITCHKEY) == 0,
+            (SIM_BALLS(inports[CORE_SIMINPORT])));
+
+  /*-- Report changed solenoids: changes since the last publish, and libpinmame's analog levels --*/
+  core_reportSolenoids(1);
 
   /*-- check if we should use simulator keys --*/
   if (g_fHandleKeyboard &&
@@ -2286,22 +2422,18 @@ int core_getSwCol(int colEn) {
 void (*core_swChangedHook)(int swMatrixNo) = NULL;
 
 void core_setSw(int swNo, int value) {
-  UINT8 was;
+  UINT8 bit, set, was;
   if (coreData->sw2m) swNo = coreData->sw2m(swNo); else swNo = (swNo/10)*8+(swNo%10-1);
   //fprintf(stderr,"\nPinMAME switch %d",swNo);
-  was = coreGlobals.swMatrix[swNo/8];
-  coreGlobals.swMatrix[swNo/8] &= ~(1<<(swNo%8)); /* clear the bit first */
+  bit = (UINT8)(1<<(swNo%8));
 #ifdef PROC_SUPPORT
-   if (coreGlobals.p_rocEn) {
-      coreGlobals.swMatrix[swNo/8] |=  ((value ? 0xff : 0) ^ 0) & (1<<(swNo%8));
-   } else {
+  if (coreGlobals.p_rocEn)
+    set = value ? bit : 0;
+  else
 #endif
-
-  coreGlobals.swMatrix[swNo/8] |=  ((value ? 0xff : 0) ^ coreGlobals.invSw[swNo/8]) & (1<<(swNo%8));
-#ifdef PROC_SUPPORT
-   }
-#endif
-  if (core_swChangedHook && ((was ^ coreGlobals.swMatrix[swNo/8]) & (1<<(swNo%8)))) core_swChangedHook(swNo);
+  set = ((value ? 0xff : 0) ^ coreGlobals.invSw[swNo/8]) & bit;
+  was = core_setSwBits(swNo/8, bit, set); // atomic: called from the host and the emulation thread
+  if (core_swChangedHook && ((was ^ set) & bit)) core_swChangedHook(swNo);
 }
 
 /*-------------------------
@@ -2503,7 +2635,7 @@ void core_inputlog_close(void) {
 /  For the standard solenoids this is
 /  the "smoothed" value
 /--------------------------------------*/
-int core_getSol(int solNo) {
+static int core_getSolLive(int solNo) {
   // No solenoid 0, but VPM's Solenoids/SolenoidsState arrays start at index 0
   if (solNo < 1)
     return 0;
@@ -2597,7 +2729,7 @@ static UINT8 core_getFlipSolBits(void) {
   return bits;
 }
 
-UINT64 core_getAllSol(void) {
+static UINT64 core_getAllSolLive(void) {
   const UINT8 flipBits = core_getFlipSolBits();
   UINT64 sol = coreGlobals.solenoids;
   if (core_gameData->gen & GEN_ALLWPC) // 29-32 GameOn
@@ -2645,7 +2777,7 @@ UINT64 core_getAllSol(void) {
 }
 
 /* Custom solenoids 65 and up (bit 0 = 65), which don't fit core_getAllSol's 64 bits (Stern SPIKE 1: up to 72) */
-UINT32 core_getAllSolHigh(void) {
+static UINT32 core_getAllSolHighLive(void) {
   UINT32 sol = 0;
   if (core_gameData->hw.getSol) {
     int ii;
@@ -2658,7 +2790,7 @@ UINT32 core_getAllSolHigh(void) {
 /*-------------------------------------------------
 /  Get the modulated value of all solenoids in the provided array
 /--------------------------------------------------*/
-void core_getAllPhysicSols(float* const state)
+static void core_getAllPhysicSolsLive(float* const state)
 {
   assert(coreGlobals.nSolenoids && (options.usemodsol & (CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_ENABLE_MODSOL | CORE_MODOUT_FORCE_ON)));
   memset(state, 0, CORE_MODOUT_SOL_MAX * sizeof(float)); // To avoid reporting garbage states for unused solenoid slots
@@ -2719,6 +2851,28 @@ void core_getAllPhysicSols(float* const state)
     int sol = CORE_FIRSTCUSTSOL - 1 + i;
     state[sol] = sol < coreGlobals.nSolenoids ? coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + sol].value : (core_gameData->hw.getSol ? (core_gameData->hw.getSol(sol + 1) ? 1.0f : 0.0f) : 0.0f);
   }
+}
+
+/*-- The above live on the emulation thread, published on the host threads (see core_outputs) --*/
+int core_getSol(int solNo) {
+  if (core_on_emulation_thread)
+    return core_getSolLive(solNo);
+  return (solNo >= 1 && solNo <= CORE_MODOUT_SOL_MAX) ? core_outputs()->sol[solNo] : 0;
+}
+
+UINT64 core_getAllSol(void) {
+  return core_on_emulation_thread ? core_getAllSolLive() : core_outputs()->allSol;
+}
+
+UINT32 core_getAllSolHigh(void) {
+  return core_on_emulation_thread ? core_getAllSolHighLive() : core_outputs()->allSolHigh;
+}
+
+void core_getAllPhysicSols(float* const state) {
+  if (core_on_emulation_thread)
+    core_getAllPhysicSolsLive(state);
+  else
+    memcpy(state, core_outputs()->physSol, CORE_MODOUT_SOL_MAX * sizeof(float));
 }
 
 /*---------------------------------------
@@ -2802,15 +2956,76 @@ static void drawChar(struct mame_bitmap *bitmap, int row, int col, UINT16 seg_bi
 }
 
 
-// Integration of the physical outputs runs on the emulation thread only, see core_publish_pwm_outputs
-#if defined(_MSC_VER)
-static __declspec(thread) int core_on_emulation_thread = 0;
-#elif defined(__MINGW32__) && defined(__GNUC__) && !defined(__clang__) && (__GNUC__ < 4 || (__GNUC__ == 4 && __GNUC_MINOR__ < 3))
-static int core_on_emulation_thread = 0; // no TLS on MinGW before GCC 4.3: only standalone PinMAME is built there, without client threads
-#else
-static __thread int core_on_emulation_thread = 0; // a keyword, not a macro: #if defined(__thread) is always false
-#endif
 static void core_publish_pwm_outputs(int force);
+
+/*-- Host requests for state the emulation thread uses: a mech (vp_setMechData, PinmameSetMech) may allocate a timer
+     and a PWM output's type (vp_setModOutputType) resets the output, integrator included. While a game runs they are stored
+     (the last request wins) and applied by core_publish_pwm_outputs, at every timeslice and before the time fence wait; otherwise at once --*/
+static struct {
+  volatile int active;                      /* a game runs: the emulation thread applies the requests */
+  volatile int dirty;                       /* a request waits */
+  volatile int modOutType[CORE_MODOUT_MAX]; /* requested type + 1, 0 = none */
+  volatile int mechLock;                    /* guards mech[] and mechSet[] */
+  volatile int mechSet[MECH_MAXMECH];
+  mech_tInitData mech[MECH_MAXMECH];
+} hostReq;
+
+static void core_host_post(void) {
+  extern void time_fence_post(void);
+  atomic_exchange_int(&hostReq.dirty, 1);
+  time_fence_post(); // the emulation may wait at the time fence, which only the host advances
+}
+
+void core_host_set_pwm_output_type(int index, int type) {
+  if (index < 0 || index >= CORE_MODOUT_MAX)
+    return;
+  if (core_on_emulation_thread || !hostReq.active) {
+    core_set_pwm_output_type(index, 1, type);
+    return;
+  }
+  atomic_exchange_int(&hostReq.modOutType[index], type + 1);
+  core_host_post();
+}
+
+int core_host_get_pwm_output_type(int index) { // a requested type before it is applied
+  const int requested = hostReq.modOutType[index];
+  return requested ? requested - 1 : coreGlobals.physicOutputState[index].type;
+}
+
+void core_host_mech_add(int mechNo, mech_ptInitData id) {
+  if (mechNo < 0 || mechNo >= MECH_MAXMECH)
+    return;
+  if (core_on_emulation_thread || !hostReq.active) {
+    mech_add(mechNo, id);
+    return;
+  }
+  while (atomic_exchange_int(&hostReq.mechLock, 1)) ; // held for a copy only
+  hostReq.mech[mechNo] = *id;
+  hostReq.mechSet[mechNo] = 1;
+  atomic_exchange_int(&hostReq.mechLock, 0);
+  core_host_post();
+}
+
+static void core_apply_host_requests(void) {
+  int ii;
+  if (!hostReq.dirty || !atomic_exchange_int(&hostReq.dirty, 0))
+    return;
+  for (ii = 0; ii < CORE_MODOUT_MAX; ii++)
+    if (hostReq.modOutType[ii]) {
+      const int type = hostReq.modOutType[ii];
+      core_set_pwm_output_type(ii, 1, type - 1);
+      atomic_compare_exchange_int(&hostReq.modOutType[ii], type, 0); // until applied, core_host_get_pwm_output_type answers the request
+    }
+  for (ii = 0; ii < MECH_MAXMECH; ii++)
+    if (hostReq.mechSet[ii]) {
+      mech_tInitData id;
+      while (atomic_exchange_int(&hostReq.mechLock, 1)) ;
+      id = hostReq.mech[ii];
+      hostReq.mechSet[ii] = 0;
+      atomic_exchange_int(&hostReq.mechLock, 0);
+      mech_add(ii, &id);
+    }
+}
 
 /*----------------------
 /  Initialize PinMAME
@@ -2827,6 +3042,11 @@ static MACHINE_INIT(core) {
     /*-- this is the emulation thread, the one that integrates and publishes the physical outputs --*/
     core_on_emulation_thread = 1;
     cpu_publish_outputs = core_publish_pwm_outputs;
+    memset((void *)&hostReq, 0, sizeof(hostReq));
+    atomic_increment(&core_pubOutputsSeq); // nothing published yet for this game
+    memset(&core_pubOutputs, 0, sizeof(core_pubOutputs));
+    atomic_increment(&core_pubOutputsSeq);
+    hostReq.active = 1; // host requests now go through core_apply_host_requests
     coreData = (struct pinMachine *)&Machine->drv->pinmame;
     /*-- CORE_MODOUT_FORCE_ON is per driver: the game run before may have set it (SAM, Capcom, pinHeck) --*/
     options.usemodsol &= ~CORE_MODOUT_FORCE_ON;
@@ -3060,6 +3280,8 @@ static MACHINE_STOP(core) {
   g_raw_dmd_frame_count = 0;
 #endif
 
+  hostReq.active = 0; // host requests apply at once again; any still waiting are dropped
+  core_publishHook = NULL;
   swlog_stop();
   mech_emuExit();
   if (coreData->stop) coreData->stop();
@@ -3349,7 +3571,13 @@ void core_update_pwm_output_bulb(const double now, const int index, const int is
   core_tPhysicOutput* const output = &coreGlobals.physicOutputState[index];
   const float U = (state ^ output->state.bulb.isReversed) ? output->state.bulb.U : 0.f;
   // Clamp elapsed time to >= 0: a safety net, the flips and the integration taking the same clock (the emulation thread's timer_get_time)
-  const float dt_diff = fmaxf(0.f, (float)(output->state.bulb.integrationTimestamp - output->state.bulb.prevIntegrationTimestamp));
+  float dt_diff = fmaxf(0.f, (float)(output->state.bulb.integrationTimestamp - output->state.bulb.prevIntegrationTimestamp));
+  // Unread for long (no client wanted it): the filament and the eye filter settle well within a second, so integrate
+  // only the last one, not the whole span in 1 ms steps
+  if (dt_diff > 1.f) {
+    output->state.bulb.prevIntegrationTimestamp = output->state.bulb.integrationTimestamp - 1.0;
+    dt_diff = 1.f;
+  }
 
   float countf;
   if (U != output->state.bulb.prevIntegrationValue) {
@@ -3422,10 +3650,15 @@ void core_update_pwm_output_led(const double now, const int index, const int isF
   // Clamp elapsed time to >= 0 (see core_update_pwm_output_bulb). A negative dt
   // here feeds sqrtf() below -> NaN emission, which the recursive eye-flicker IIR
   // then perpetuates forever (permanent dead segment cell). No-op in normal op.
-  const float dt_diff = fmaxf(0.f, (float)(output->state.bulb.integrationTimestamp - output->state.bulb.prevIntegrationTimestamp));
+  float dt_diff = fmaxf(0.f, (float)(output->state.bulb.integrationTimestamp - output->state.bulb.prevIntegrationTimestamp));
+  if (dt_diff > 1.f) { // unread for long, see core_update_pwm_output_bulb
+    output->state.bulb.prevIntegrationTimestamp = output->state.bulb.integrationTimestamp - 1.0;
+    dt_diff = 1.f;
+  }
 
   if(power != output->state.bulb.prevIntegrationValue    // state flip?
      || dt_diff >= (float)(BULB_INTEGRATION_PERIOD*20.)) // or we waited long enough to get a stable discrete integration
+     // TODO: a steady LED/VFD is only integrated every 20 ms here, so slow fades (and reads in between) come out in steps
   {
     // do the integration in a loop of small steps, roughly in BULB_INTEGRATION_PERIOD sized steps (but rounded up/down to have same sized cycles in here)
     float countf = floorf(dt_diff*(float)(1./BULB_INTEGRATION_PERIOD) + 0.5f);
@@ -3745,7 +3978,8 @@ static void core_replace_lost_pwm_flips(core_tPhysicOutput* const output, const 
 {
    const unsigned int first = pos - FLIP_BUFFER_SIZE / 2 + 1; // oldest kept flip
    const unsigned int lost = first - 1 - output->lastIntegrationFlipPos;
-   const double start = output->readTime, end = output->flipTimeStamps[first % FLIP_BUFFER_SIZE], length = end - start;
+   const double end = output->flipTimeStamps[first % FLIP_BUFFER_SIZE];
+   double start = output->readTime, length = end - start;
    int state = output->lastIntegrationFlipPos & 1;
    if (length > 0.)
    {
@@ -3756,6 +3990,10 @@ static void core_replace_lost_pwm_flips(core_tPhysicOutput* const output, const 
             onAtEnd -= output->flipTimeStamps[(k + 1) % FLIP_BUFFER_SIZE] - output->flipTimeStamps[k % FLIP_BUFFER_SIZE];
       double duty = (onAtEnd - output->readOnTime) / length;
       duty = duty < 0. ? 0. : duty > 1. ? 1. : duty;
+      if (length > 1.) { // unread for long (no client requested it so far): replay the last second with that duty, the integrators settle well within it
+         start = end - 1.;
+         length = 1.;
+      }
       int periods = (int)(lost / 2);
       if (periods > length * 1000.)
          periods = (int)(length * 1000.);
@@ -3824,14 +4062,51 @@ void core_update_pwm_outputs(const int startIndex, const int count)
 // emulation waits (time fence, throttle, force = 1), so a client sees the outputs as they are when the emulation stops.
 // A DMD's luminance frame is only published at those waits: its filter costs more, and it blends frames anyway
 #define CORE_PWM_PUBLISH_PERIOD (1. / 1000.)
+
+// The outputs the host threads read (core_outputs), all taken here at one instant, on the emulation thread
+static void core_publish_outputs(void)
+{
+   core_tOutputs* const o = &core_pubOutputs;
+   const int nCustSol = core_gameData->hw.getSol ? CORE_FIRSTCUSTSOL + core_gameData->hw.custSol : CORE_FIRSTCUSTSOL;
+   atomic_increment(&core_pubOutputsSeq); // odd: being written
+   o->time = timer_get_time();
+   o->solenoids = coreGlobals.solenoids;
+   o->solenoids2 = coreGlobals.solenoids2;
+   o->allSol = core_getAllSolLive();
+   o->allSolHigh = core_getAllSolHighLive();
+   for (int i = 1; i <= CORE_MODOUT_SOL_MAX; i++) {
+      const int custom = (i >= CORE_FIRSTCUSTSOL);
+      o->sol[i] = (!custom || i < nCustSol) ? (UINT8)core_getSolLive(i) : 0;
+      o->custSol[i] = (custom && i < nCustSol) ? core_gameData->hw.getSol(i) : 0;
+   }
+   if (coreGlobals.nSolenoids && (options.usemodsol & (CORE_MODOUT_ENABLE_PHYSOUT_SOLENOIDS | CORE_MODOUT_ENABLE_MODSOL | CORE_MODOUT_FORCE_ON)))
+      core_getAllPhysicSolsLive(o->physSol);
+   else
+      memset(o->physSol, 0, sizeof(o->physSol));
+   memcpy(o->lampMatrix, (const void*)coreGlobals.lampMatrix, sizeof(o->lampMatrix));
+   memcpy(o->gi, (const void*)coreGlobals.gi, sizeof(o->gi));
+   for (int i = 0; i < coreGlobals.nLamps; i++)      o->value[CORE_MODOUT_LAMP0 + i] = coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + i].value;
+   for (int i = 0; i < coreGlobals.nSolenoids; i++)  o->value[CORE_MODOUT_SOL0 + i]  = coreGlobals.physicOutputState[CORE_MODOUT_SOL0 + i].value;
+   for (int i = 0; i < coreGlobals.nGI; i++)         o->value[CORE_MODOUT_GI0 + i]   = coreGlobals.physicOutputState[CORE_MODOUT_GI0 + i].value;
+   for (int i = 0; i < coreGlobals.nAlphaSegs; i++)  o->value[CORE_MODOUT_SEG0 + i]  = coreGlobals.physicOutputState[CORE_MODOUT_SEG0 + i].value;
+   atomic_increment(&core_pubOutputsSeq); // even: complete
+}
+
+// TODO: a driver whose CPU has no periodic interrupt (e.g. Gottlieb System 1) runs timeslices of up to a frame. This publish
+//  and the time fence only happen between slices, so its hardwired flippers lag up to ~16 ms there. A 1 kHz core timer
+//  would bound the slices to 1 ms (but changes the scheduling of every machine)
 static void core_publish_pwm_outputs(int force)
 {
    if (!coreData)
       return;
+   core_apply_host_requests(); // not rate limited, see hostReq
    const double now = timer_get_time();
    if (!force && now >= locals.lastPwmPublish && now - locals.lastPwmPublish < CORE_PWM_PUBLISH_PERIOD)
       return;
    locals.lastPwmPublish = now;
+   if (core_publishHook)
+      core_publishHook();
+   core_wiredFlippers();
    const int wanted = locals.pwmWanted;
    if (coreGlobals.nLamps && ((options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_LAMPS)) || (wanted & CORE_PWM_WANT_LAMPS)))
       core_update_pwm_outputs(CORE_MODOUT_LAMP0, coreGlobals.nLamps);
@@ -3841,6 +4116,8 @@ static void core_publish_pwm_outputs(int force)
       core_update_pwm_outputs(CORE_MODOUT_GI0, coreGlobals.nGI);
    if (coreGlobals.nAlphaSegs && ((options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_ALPHASEGS)) || (wanted & CORE_PWM_WANT_SEGMENTS)))
       core_update_pwm_outputs(CORE_MODOUT_SEG0, coreGlobals.nAlphaSegs);
+   core_publish_outputs();
+   core_reportSolenoids(0);
    core_dmd_publish(force);
 }
 
@@ -3856,11 +4133,12 @@ static int core_pwm_output_is_on(const int index)
 // One output's value: on the emulation thread integrated up to now (without the FORCE_ON sync), on a client thread the published one (see core_update_pwm_outputs)
 float core_get_pwm_output(const int index)
 {
-   if (core_on_emulation_thread)
+   if (core_on_emulation_thread) {
       core_integrate_pwm_outputs(index, 1);
-   else
-      core_want_pwm_outputs(index, 1);
-   return coreGlobals.physicOutputState[index].value;
+      return coreGlobals.physicOutputState[index].value;
+   }
+   core_want_pwm_outputs(index, 1);
+   return core_outputs()->value[index];
 }
 
 static void core_integrate_pwm_outputs(const int startIndex, const int count)
@@ -4277,7 +4555,7 @@ static float* core_dmd_compute_pwm(const core_tLCDLayout* layout, unsigned int *
          UINT32* __restrict line = dmd_state->tempFIRBuffer;
          const int width_remaining = dmd_state->width & 7;
          const int rev_byte = dmd_state->revByte; // first dot in bit 0, else in bit 7
-         // Each dot adds the weight masked by its bit, so no bit-test, to aid loops vectorization
+         // Each dot adds the weight masked by its bit, so no branch, to aid loop vectorization
          if (width_remaining == 0) {
             const int n = dmd_state->rawFrameSize;
             if (rev_byte) {

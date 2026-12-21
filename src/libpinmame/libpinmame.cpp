@@ -13,7 +13,7 @@
 #include <thread>
 #include <vector>
 #include <algorithm>
-#include <format>
+#include <string>
 #include <mutex>
 #include <condition_variable>
 #include <chrono>
@@ -228,7 +228,7 @@ using json = nlohmann::json;
 typedef enum StateMappingType {
    LPM_DM_CORE_SOL1,         // srcId = bit mask against coreGlobals.nSolenoids
    LPM_DM_CORE_SOL2,         // srcId = bit mask against coreGlobals.nSolenoids2
-   LPM_DM_CORE_CUST_SOL,     // srcId = index to use in call to core_gameData->hw.getSol(srcId), core_gameData->hw.getSol may not be null is used
+   LPM_DM_CORE_CUST_SOL,     // srcId = solenoid number, as published from core_gameData->hw.getSol(srcId) (core_outputs()->custSol)
    LPM_DM_CORE_GI,           // srcId = GI index (note that this is 0 based)
    LPM_DM_CORE_LAMP,         // srcId = lamp index (note that this is 0 based)
    LPM_DM_CORE_MECH,         // srcId = mech index (note that this is 0 based)
@@ -1767,7 +1767,7 @@ PINMAMEAPI PINMAME_STATUS PinmameRun(const char* const p_name)
 	strncpy(g_szGameName, p_name, sizeof(g_szGameName) - 1);
 	g_szGameName[sizeof(g_szGameName) - 1] = '\0';
 
-	msgLocals.gameId = std::format("pinmame::{}", p_name);
+	msgLocals.gameId = std::string("pinmame::") + p_name;
 
 	OnStateChange(2); // Starting state (in between stopped and started)
 
@@ -2175,7 +2175,7 @@ PINMAMEAPI PINMAME_STATUS PinmameSetMech(const int mechNo, const PinmameMechConf
 		}
 	}
 
-	mech_add((MECH_MAXMECH / 2) + mechNo - 1, &mechInitData);
+	core_host_mech_add((MECH_MAXMECH / 2) + mechNo - 1, &mechInitData);
 
 	return PINMAME_STATUS_OK;
 }
@@ -2620,76 +2620,76 @@ static void OnWriteMemory(const unsigned int eventId, void* userData, void* msgD
 
 INLINE uint8_t saturatedByte(float v) { return static_cast<uint8_t>(255.0f * (v < 0.0f ? 0.0f : v > 1.0f ? 1.0f : v)); }
 
-// The on/off getters read the bits: the drivers write them, or with FORCE_ON the emulation thread derives them from the outputs it publishes (lampMatrix and solenoids, see core_publish_pwm_outputs)
+// The getters read the outputs the emulation thread published (core_outputs), never the state the drivers are changing
 static void GetSolenoid1State(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<float*>(pResult) = (coreGlobals.solenoids & srcId) != 0 ? 1.f : 0.f;
+   *static_cast<float*>(pResult) = (core_outputs()->solenoids & srcId) != 0 ? 1.f : 0.f;
 }
 static void GetSolenoid1VPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<uint8_t*>(pResult) = (coreGlobals.solenoids & srcId) != 0 ? 1 : 0;
+   *static_cast<uint8_t*>(pResult) = (core_outputs()->solenoids & srcId) != 0 ? 1 : 0;
 }
 static void GetSolenoid2State(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<float*>(pResult) = (coreGlobals.solenoids2 & srcId) != 0 ? 1.f : 0.f;
+   *static_cast<float*>(pResult) = (core_outputs()->solenoids2 & srcId) != 0 ? 1.f : 0.f;
 }
 static void GetSolenoid2VPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<uint8_t*>(pResult) = (coreGlobals.solenoids2 & srcId) != 0 ? 1 : 0;
+   *static_cast<uint8_t*>(pResult) = (core_outputs()->solenoids2 & srcId) != 0 ? 1 : 0;
 }
 static void GetFlipperSolenoid2VPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<uint8_t*>(pResult) = (coreGlobals.solenoids2 & srcId) != 0 ? 0xFF : 0;
+   *static_cast<uint8_t*>(pResult) = (core_outputs()->solenoids2 & srcId) != 0 ? 0xFF : 0;
 }
 static void GetCustomSolenoidState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    // TODO core_gameData->hw.getSol is supposed to return 0..255, but this would need to be checked on each driver
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<float*>(pResult) = static_cast<float>(core_gameData->hw.getSol(srcId)) / 255.f;
+   *static_cast<float*>(pResult) = (srcId <= CORE_MODOUT_SOL_MAX ? static_cast<float>(core_outputs()->custSol[srcId]) : 0.f) / 255.f;
 }
 static void GetCustomSolenoidVPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<uint8_t*>(pResult) = static_cast<uint8_t>(core_gameData->hw.getSol(srcId));
+   *static_cast<uint8_t*>(pResult) = srcId <= CORE_MODOUT_SOL_MAX ? static_cast<uint8_t>(core_outputs()->custSol[srcId]) : 0;
 }
 static void GetLampState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<float*>(pResult) = ((coreGlobals.lampMatrix[srcId / 8] >> (srcId % 8)) & 0x01) != 0 ? 1.f : 0.f;
+   *static_cast<float*>(pResult) = ((core_outputs()->lampMatrix[srcId / 8] >> (srcId % 8)) & 0x01) != 0 ? 1.f : 0.f;
 }
 static void GetLampVPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<uint8_t*>(pResult) = ((coreGlobals.lampMatrix[srcId / 8] >> (srcId % 8)) & 0x01) != 0 ? 1 : 0;
+   *static_cast<uint8_t*>(pResult) = ((core_outputs()->lampMatrix[srcId / 8] >> (srcId % 8)) & 0x01) != 0 ? 1 : 0;
 }
 static void GetGIState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
    if (core_gameData->gen & GEN_ALLWPC) // WPC GI level is 0..8
-      *static_cast<float*>(pResult) = static_cast<float>(coreGlobals.gi[srcId]) / 8.f;
+      *static_cast<float*>(pResult) = static_cast<float>(core_outputs()->gi[srcId]) / 8.f;
    else // Whitestar and SAM GI levels are either 0 or 9
-      *static_cast<float*>(pResult) = coreGlobals.gi[srcId] != 0 ? 1.f : 0.f;
+      *static_cast<float*>(pResult) = core_outputs()->gi[srcId] != 0 ? 1.f : 0.f;
 }
 static void GetGIVPMState(void* callContext, void* pResult)
 {
    assert(_isRunning == 1);
    const int srcId = static_cast<StateMapping*>(callContext)->srcId;
-   *static_cast<uint8_t*>(pResult) = static_cast<uint8_t>(coreGlobals.gi[srcId]);
+   *static_cast<uint8_t*>(pResult) = static_cast<uint8_t>(core_outputs()->gi[srcId]);
 }
 static void GetPhysOutState(void* callContext, void* pResult)
 {
@@ -3137,8 +3137,7 @@ static SegDisplayFrame GetSegDisplay(void* callContext)
          if (msgLocals.sortedSegLayout[i].srcLayout->type & CORE_SEGHIBIT) pos += 8;
          for (int j = 0; j < nSegs; j++, pos++) // Loop over each segments of the current character (up to 16)
          {
-            core_update_pwm_outputs(pos, 1);
-            msgLocals.segLuminances[i * 16 + j] = coreGlobals.physicOutputState[pos].value;
+            msgLocals.segLuminances[i * 16 + j] = core_get_pwm_output(pos); // the published value (marks it wanted)
          }
       }
       else

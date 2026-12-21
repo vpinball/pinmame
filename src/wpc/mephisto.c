@@ -805,6 +805,7 @@ static READ_HANDLER(ic20_pc_r) {
 static WRITE_HANDLER(ic9_pa_w) {
   const int pos = data & 0x07;
   int blk;
+  UINT32 sols = coreGlobals.solenoids; /* then one store: hosts poll solenoids from their own thread */
 
   for (blk = 0; blk < 3; blk++) {
     /* coil number == mask bit; Mephisto counts the position the other way
@@ -812,8 +813,8 @@ static WRITE_HANDLER(ic9_pa_w) {
     const int coil = blk * 8 +
                      (core_gameData->hw.gameSpecific1 ? (7 - pos) : pos);
     const UINT32 bit = 1u << coil;
-    if (data & (0x08 << blk)) coreGlobals.solenoids |=  bit;
-    else                      coreGlobals.solenoids &= ~bit;
+    if (data & (0x08 << blk)) sols |=  bit;
+    else                      sols &= ~bit;
   }
 
   /* Coils 1-3 (SORTING RAMP EJECTOR, KICKBACK, BUMPER) are fired by the
@@ -829,8 +830,9 @@ static WRITE_HANDLER(ic9_pa_w) {
      deliberately EXCLUDED -- the ROM drives those two itself on its own timed
      schedule (0xC3CA), and asserting them from raw contact state holds them
      on for as long as the contact is closed, which the ROM never does. */
-  if (!core_gameData->hw.gameSpecific1)              /* Sport 2000 only */
-    coreGlobals.solenoids |= (locals.qcState & 0x0e); /* coils 1-3 only  */
+  if (!core_gameData->hw.gameSpecific1) /* Sport 2000 only */
+    sols |= (locals.qcState & 0x0e);    /* coils 1-3 only  */
+  coreGlobals.solenoids = sols;
 
   /* Feed the PWM integrator with the same 24-bit state, quick-contact OR
      included -- this is what MACHINE_INIT(CIRSA)'s
@@ -1304,6 +1306,8 @@ static SWITCH_UPDATE(CIRSA) {
      away from the coil, not the 12 V away from the button's matrix report, so
      a tilted machine still sees the button.  core_updateSw models the coil
      half on its own, from the !locals.inhFlip it is passed. */
+  /* TODO: this runs once per frame (SWITCH_UPDATE), so the ROM sees the flipper buttons 8-17 ms late; move it to the
+     publish of the outputs, like the FLIP_SWNO mirror in core_wiredFlippers */
   if (!meph) {
     const UINT8 butMask = (UINT8)(CORE_SWLLFLIPBUTBIT | CORE_SWLRFLIPBUTBIT);
     const UINT8 but     = (UINT8)((coreGlobals.swMatrix[CORE_FLIPPERSWCOL] ^
@@ -1315,8 +1319,7 @@ static SWITCH_UPDATE(CIRSA) {
         const UINT8 bit = (UINT8)(i ? CORE_SWLRFLIPBUTBIT : CORE_SWLLFLIPBUTBIT);
         if (moved & bit) {
           const UINT8 idx = cirsaFlipSw[i][0], msk = cirsaFlipSw[i][1];
-          if (but & bit) coreGlobals.swMatrix[idx] |=  msk;
-          else           coreGlobals.swMatrix[idx] &= ~msk;
+          core_setSwBits(idx, msk, (but & bit) ? msk : 0); /* atomic: the host writes the matrix too */
         }
       }
       locals.lastFlipBut = but;
@@ -1360,8 +1363,7 @@ static INTERRUPT_GEN(cirsa_vblank) {
          cirsa_p1_in's block comment); the contacts reach the CPU only through
          IC11, latched here, which ISR_QuickContacts reads back over IC9 Port
          B 100 times a second.  Re-reading an unchanged latch costs nothing:
-         the ROM's consumer at 0xC8E7 is an edge detector on its own mirror of
-         the byte. */
+         the ROM's consumer at 0xC8E7 is an edge detector on its own mirror of the byte. */
     }
   }
 }
@@ -1410,10 +1412,10 @@ static struct AY8910interface cirsa_ay8910Int = {
 };
 
 static struct YM3812interface cirsa_ym3812Int = {
-  1,						/* 1 chip */
-  3579545,					/* NTSC clock */
-  { 50 },					/* volume */
-  { ym3812_irq },			/* IRQ Callback */
+  1,			/* 1 chip */
+  3579545,		/* NTSC clock */
+  { 50 },		/* volume */
+  { ym3812_irq },/* IRQ Callback */
 };
 
 static struct DACinterface cirsa_dacInt = { 1, { 50 }, { 1 }}; // DC offset correction: the output is AC-coupled
@@ -1456,9 +1458,9 @@ static WRITE_HANDLER(bank_w) {
   static const UINT8 cirsa_cst[8] = { 3, 2, 1, 0, 4, 0, 0, 0 };
   UINT32 off;
 
-  if (core_gameData->hw.gameSpecific1)          /* Mephisto: 8 x 27256 */
+  if (core_gameData->hw.gameSpecific1) /* Mephisto: 8 x 27256 */
     off = (data & 0x07) * 0x8000;
-  else                                          /* Sport 2000: 5 x 27512 */
+  else                                 /* Sport 2000: 5 x 27512 */
     off = cirsa_cst[data & 0x07] * 0x10000 + (((data >> 3) & 1) * 0x8000);
 
   cpu_setbank(1, memory_region(REGION_SOUND1) + off);

@@ -46,7 +46,7 @@ static void ctc_interrupt(int state) {
 }
 
 static z80ctc_interface ctc_intf = {
-  1,				/* 1 chip */
+  1,			/* 1 chip */
   { 0 },		/* clock (CPU 0 clock) */
   { 0 },		/* timer disables (none) */
   { ctc_interrupt },

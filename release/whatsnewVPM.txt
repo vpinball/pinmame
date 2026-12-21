@@ -22,6 +22,8 @@ Version 3.7 (XX XXth, 2026) - ""
   - Fixed the volume of the playing samples after the game set its volume to 0, and rare crashes while samples end
   - Fixed crashes when a legacy (folder) format pack contains other files or folders, and loading such a pack no longer changes the current directory
   - Added Ogg Vorbis support
+  - Optional intro + loop playback: with use_loop_points = 1 in the [system] section of a pack's altsound.ini (new key, 0 if missing), a looping sample with loop points
+    (the first loop of a WAV 'smpl' chunk, or LOOPSTART/LOOPLENGTH tags in a FLAC or Ogg file) plays from its start once, then repeats only the loop, like on the real sound board
 
 - Fix script dialog API/UI for non-standard DPI values
 

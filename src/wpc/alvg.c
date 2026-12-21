@@ -573,14 +573,18 @@ static INTERRUPT_GEN(alvg_vblank) {
   if ((alvglocals.vblankCount % ALVG_SOLSMOOTH) == 0) {
      alvglocals.solenoids = coreGlobals.pulsedSolState;
   }
-  coreGlobals.solenoids = alvglocals.solenoids;
-  if (alvglocals.ssEn) {
-     int ii;
-     coreGlobals.solenoids |= CORE_SOLBIT(CORE_SSFLIPENSOL);
-     /*-- special solenoids updated based on switches --*/
-     for (ii = 0; ii < 6; ii++)
-        if (core_gameData->sxx.ssSw[ii] && core_getSw(core_gameData->sxx.ssSw[ii]))
-           coreGlobals.solenoids |= CORE_SOLBIT(CORE_FIRSTSSSOL + ii);
+  {
+    UINT32 sols = alvglocals.solenoids;
+    if (alvglocals.ssEn) {
+       int ii;
+       sols |= CORE_SOLBIT(CORE_SSFLIPENSOL);
+       /*-- special solenoids updated based on switches --*/
+       for (ii = 0; ii < 6; ii++)
+          if (core_gameData->sxx.ssSw[ii] && core_getSw(core_gameData->sxx.ssSw[ii]))
+             sols |= CORE_SOLBIT(CORE_FIRSTSSSOL + ii);
+    }
+    // One store: hosts poll solenoids from their own thread
+    coreGlobals.solenoids = sols;
   }
 
   /*update leds*/

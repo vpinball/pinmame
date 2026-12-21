@@ -94,7 +94,7 @@ static INTERRUPT_GEN(vblank) {
 
   coreGlobals.solenoids = locals.solenoids;
   if ((locals.vblankCount % TECNO_SOLSMOOTH) == 0) {
-	locals.solenoids = coreGlobals.pulsedSolState;
+    locals.solenoids = coreGlobals.pulsedSolState;
   }
   core_updateSw(core_getSol(20));
 }

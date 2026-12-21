@@ -481,6 +481,7 @@ DCS_SOUNDROM5m("fb-s2.3_0",CRC(4594abd3) SHA1(d14654f0c2d29c28cae604e2dbcc9adf36
 /  ROM definitions
 /------------------*/
 WPC_ROMSTART(nbaf,31,"fb_g11.3_1",0x80000,CRC(acd84ec2) SHA1(bd641b26e7a577be9f8705b21de4a694400945ce)) NBAF_SOUND3 WPC_ROMEND
+WPC_ROMSTART(nbaf,31m,"fb_g11.3_1",0x80000,CRC(57076ba3) SHA1(77077e8590ff683f802bf3a1f8938d638c483e00)) NBAF_SOUND3 WPC_ROMEND
 
 //Version 1.0 is the production release.
 // This version requires version 1.0 Sound ROMs or higher.
@@ -512,6 +513,7 @@ WPC_ROMSTART(nbaf,23,"g11-23.rom",0x80000,CRC(a6ceb6de) SHA1(055387ee7da57e1a8fb
 /  Game drivers
 /---------------*/
 CORE_GAMEDEF(nbaf,31,"NBA Fastbreak (3.1 / S3.0 English/German)",1997,"Bally",wpc_m95S,0)
+CORE_CLONEDEF(nbaf,31m,31,"NBA Fastbreak (3.1M Easy Trivia MOD / S3.0 English/German)",2026,"Bally",wpc_m95S,0) // new adj. A.2 26 EASY TRIVIA (default YES): always the points question, with "10" preselected
 CORE_CLONEDEF(nbaf,11s,31,"NBA Fastbreak (1.1 / S0.4)",1997,"Bally",wpc_m95S,0) //S0.4 only parked here, should only be used with proto game code
 CORE_CLONEDEF(nbaf,11,31,"NBA Fastbreak (1.1 / S1.0)",1997,"Bally",wpc_m95S,0)
 CORE_CLONEDEF(nbaf,11a,31,"NBA Fastbreak (1.1 / S2.0 German)",1997,"Bally",wpc_m95S,0) //basically S1.0, but german speech

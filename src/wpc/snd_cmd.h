@@ -9,6 +9,9 @@ int manual_sound_commands(struct mame_bitmap *bitmap);
 void snd_cmd_init(void);
 void snd_cmd_exit(void);
 void snd_cmd_log(int boardNo, int cmd); // a sound command the driver logs itself (SND_CMD_DRIVER)
+/* AltSound takes such a command whole (even wider than 8 bits), whatever new_sound_commands says, except on WPC,
+   System 11, Data East, Whitestar and Gottlieb System 80A (their own command handling). libaltsound does so only via AltSoundProcessBoardCommandSrc();
+   hosts using AltSoundProcessCommand()/AltSoundProcessBoardCommand() need new_sound_commands = 1 in these games' packs */
 
 /* Where a logged sound command comes from. AltSound uses it to pick the command stream its
    pack was made for (new_sound_commands in altsound.ini, see alt_sound_handle) */

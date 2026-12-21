@@ -20,6 +20,7 @@
 #include "machine/6530riot.h"
 #include "machine/4094.h"
 #include "core.h"
+#include "snd_cmd.h"
 
 #define ALI_IC1 0
 #define ALI_IC2 1
@@ -441,7 +442,14 @@ static struct pia6821_interface allied_pia[] = {{
 */
 static WRITE_HANDLER(ic5_b_w) {
 //  logerror("IC#5 B w: %02x\n", data);
+  const UINT32 was = locals.solenoids;
+  int bit;
   locals.solenoids = (locals.solenoids & 0xff00ffff) | ((data ^ 0x3f) << 16);
+  // The chimes are the only sound: log each one as it is rung, by its solenoid number
+  // (19 the 1,000's, 20 the 100's, 21 the 10's chime)
+  for (bit = 2; bit <= 4; bit++)
+    if (locals.solenoids & ~was & (0x10000 << bit))
+      snd_cmd_log(0, 17 + bit);
 }
 
 /* PA0: 1st 1,000 replay (strobed)

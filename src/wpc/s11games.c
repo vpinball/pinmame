@@ -113,6 +113,17 @@ S9S_SOUNDROM41111(     "cpu_u49.128", CRC(a0bae1e4) SHA1(dc5172aa1d59191d4119da2
 S9_ROMEND
 CORE_GAMEDEF(sorcr, l2, "Sorcerer (L-2)", 1985, "Williams", s9_mS9S,0)
 
+// Tournament Edition V037 (shows 532 3.7), BETA: adj. 37 (was attract sound) sets the min/max drop bank level to light lock/release; ROM checksums not fixed, so the self-test fails
+S9_ROMSTART12(sorcr,l3,"SORC-V037-u19.732", CRC(7b88a6d7) SHA1(f9f803ccea71a7286aa7caa6793686bc24024f6e),
+                       "SORC-V037-u20.764", CRC(a72fbafa) SHA1(85e0bceebad946ba4da40a396ba7ccc894ec6c53))
+S9S_SOUNDROM41111(     "cpu_u49.128", CRC(a0bae1e4) SHA1(dc5172aa1d59191d4119da20757cb2c2469f8fe3),
+                       "spch_u4.732", CRC(0c81902d) SHA1(6d8f703327e5c73a321fc4aa3a67ce68fff82d70),
+                       "spch_u5.732", CRC(d48c68ad) SHA1(b1391b87519ad47be3dcce7f8581f871e6a3669f),
+                       "spch_u6.732", CRC(a5c54d47) SHA1(4e1206412ecf52ae61c9df2055e0715749a6325d),
+                       "spch_u7.732", CRC(bba9ed18) SHA1(8e37ba8cb6bbc1e0afeef230088beda4513adddb))
+S9_ROMEND
+CORE_CLONEDEF(sorcr,l3,l2, "Sorcerer (L-3 V037 Tournament Edition MOD)", 2026, "Williams", s9_mS9S,0)
+
 /*--------------------
 / Comet (S9) 06/85
 /--------------------*/

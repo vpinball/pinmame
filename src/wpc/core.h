@@ -516,7 +516,7 @@ typedef struct {
   volatile UINT8  lampMatrix[CORE_MAXLAMPCOL];                  /* Strobed lamp matrix binary state as integrated during last strobe to On/Off state */
   volatile UINT8  tmpLampMatrix[CORE_MAXLAMPCOL];               /* Strobed lamp matrix binary state being currently integrated (intermediate state until next end of strobe) */
   /*-- Alphanumeric driver --*/
-  core_tSeg segments;                                           /* Segments data from driver */
+  core_tSeg segments;                                           /* Segments data from driver. Not volatile (drivers memcpy it): write each digit in one store, hosts read it from their own thread */
   UINT16 drawSeg[CORE_SEGCOUNT];                                /* Segments drawn */
   /*-- Solenoids --*/
   volatile UINT32 pulsedSolState;                               /* Current pulse binary value of solenoids on driver board */
@@ -590,6 +590,7 @@ extern const UINT16 core_ascii2seg16[];  /* BCD to regular 16 segment display */
 extern const UINT16 core_ascii2seg16s[]; /* BCD to 16 segment display with split top / bottom lines */
 
 /*-- Exported Display handling functions--*/
+/*-- once per frame. flipEn: the relay enable of hardwired flippers, which the core also applies between the frames --*/
 void core_updateSw(int flipEn);
 
 /*-- text output functions --*/
@@ -606,6 +607,9 @@ extern void core_setSw(int swNo, int value);
    driver that samples the matrix (SPIKE 1) learns of a closure that opened again before it looked */
 extern void (*core_swChangedHook)(int swMatrixNo);
 extern int core_getSw(int swNo);
+/*-- atomically set the mask bits of switch matrix column col to bits; returns the previous column. The host writes the
+     matrix from its own thread, so emulation code must not read-modify-write a column otherwise --*/
+extern UINT8 core_setSwBits(int col, UINT8 mask, UINT8 bits);
 extern void core_updInvSw(int swNo, int inv);
 /*-- switch set by the host (VPinMAME, libpinmame), logged by -record and replayed by -playback --*/
 extern void core_setHostSw(int swNo, int value);
@@ -616,12 +620,33 @@ extern void core_inputlog_close(void);
 /*-- get a switch column. (colEn=bits) --*/
 extern int core_getSwCol(int colEn);
 
-/*-- solenoid handling --*/
+/*-- solenoid handling (core_getSol, core_getAllSol, core_getAllSolHigh, core_getAllPhysicSols: live on the
+     emulation thread, the published outputs (core_outputs) on any other thread) --*/
 extern int core_getSol(int solNo);
 extern int core_getPulsedSol(int solNo);
 extern UINT64 core_getAllSol(void);
 extern UINT32 core_getAllSolHigh(void);
 extern void core_getAllPhysicSols(float* const state);
+
+/*-- The outputs as the emulation thread published them at one instant (at most every 1 ms of emulated time, and before
+     it waits at the time fence). Host threads (VPinMAME, libpinmame) read these, never the driver state; each has its own
+     copy, refreshed when a newer publish exists --*/
+typedef struct {
+  double time;                             /* emulated time of the publish */
+  UINT32 solenoids, solenoids2;            /* coreGlobals.solenoids/solenoids2 */
+  UINT64 allSol;                           /* core_getAllSol() */
+  UINT32 allSolHigh;                       /* core_getAllSolHigh() */
+  UINT8  sol[CORE_MODOUT_SOL_MAX + 1];     /* core_getSol(n), n = 1..CORE_MODOUT_SOL_MAX */
+  int    custSol[CORE_MODOUT_SOL_MAX + 1]; /* core_gameData->hw.getSol(n) as is, n = CORE_FIRSTCUSTSOL.. (0 without getSol) */
+  float  physSol[CORE_MODOUT_SOL_MAX];     /* core_getAllPhysicSols(), when physical or modulated solenoid outputs are on */
+  UINT8  lampMatrix[CORE_MAXLAMPCOL];      /* coreGlobals.lampMatrix */
+  int    gi[CORE_MAXGI];                   /* coreGlobals.gi */
+  float  value[CORE_MODOUT_MAX];           /* the integrated outputs (coreGlobals.physicOutputState[].value), the used ranges */
+} core_tOutputs;
+extern const core_tOutputs* core_outputs(void);
+/*-- Called on the emulation thread before each publish, for driver state hosts must see within 1 ms (e.g. a fake GameOn
+     read from RAM). Set by the driver's machine init, cleared when the game stops --*/
+extern void (*core_publishHook)(void);
 
 /*-- AC sync and PWM integration --*/
 extern void core_update_pwm_outputs(const int startIndex, const int count);
@@ -632,6 +657,9 @@ INLINE void core_update_pwm_solenoids(void) { if (options.usemodsol & (CORE_MODO
 INLINE void core_update_pwm_segments(void) { if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_ALPHASEGS)) core_update_pwm_outputs(CORE_MODOUT_SEG0, coreGlobals.nAlphaSegs); }
 INLINE void core_update_pwm_lamps(void) { if (options.usemodsol & (CORE_MODOUT_FORCE_ON | CORE_MODOUT_ENABLE_PHYSOUT_LAMPS)) core_update_pwm_outputs(CORE_MODOUT_LAMP0, coreGlobals.nLamps); }
 extern void core_set_pwm_output_type(int startIndex, int count, int type);
+/*-- from a host thread (VPinMAME, libpinmame): applied on the emulation thread while a game runs, see hostReq in core.c --*/
+extern void core_host_set_pwm_output_type(int index, int type);
+extern int  core_host_get_pwm_output_type(int index);
 extern void core_set_pwm_output_driver_value(int startIndex, int count);
 extern int  core_is_pwm_output_driver_value(int index);
 extern void core_set_pwm_output_types(int startIndex, int count, int* outputTypes);

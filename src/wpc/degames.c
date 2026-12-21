@@ -231,6 +231,15 @@ DE1S_SOUNDROM244(   "tmachf7.rom",CRC(0f518bd4) SHA1(05e24ca0e76d576c65d9d2a0141
 DE_ROMEND
 CORE_CLONEDEF(tmac,g18,a24,"Time Machine (1.8 German)",1988,"Data East",de_mDEAS1, 0)
 
+// Tournament MOD A02-5C, based on 2.4: adj. 61 TOURNEY MODE (star warp per player, fixed top lane award order); defaults free play, 2 tilt warnings
+DE_ROMSTART48(tmac_a25c,"tmach2-5c.b5",CRC(7f78a14f) SHA1(58c5ac25ff9e375ca62c5d38d5546bb0af049648),
+                    "tmach2-5c.c5",CRC(6aa0fbf4) SHA1(8873a9ff58ee477c2a5a690fe33e3b8b95934d66))
+DE1S_SOUNDROM244(   "tmachf7.rom",CRC(0f518bd4) SHA1(05e24ca0e76d576c65d9d2a01417f1ad2aa984bb),      //F7 on schem (sound)
+                    "tmachf6.rom",CRC(47e61641) SHA1(93cd946ebc9f69d82512429a9ae5f2754499b00a),      //F6 on schem (voice1)
+                    "tmachf4.rom",CRC(51e3aade) SHA1(38fc0f3a9c727bfd07fbcb16c3ca6d0560dc65c3))      //F4 on schem (voice2)
+DE_ROMEND
+CORE_CLONEDEF(tmac,a25c,a24,"Time Machine (2.5C Tournament MOD)",2026,"Data East",de_mDEAS1, 0)
+
 /*-----------------------------------------------------------------------------------
 / Playboy 35th Anniversary - CPU Rev 2 /Alpha Type 2 - 32K Roms - 32/64K Sound Roms
 /-----------------------------------------------------------------------------------*/
@@ -243,6 +252,15 @@ DE1S_SOUNDROM244(  "pbsnd7.dat",CRC(c2cf2cc5) SHA1(1277704b1b38558c341b52da5e06f
 DE_ROMEND
 #define input_ports_play input_ports_des11
 CORE_GAMEDEF(play,a24,"Playboy 35th Anniversary (2.4)",1989,"Data East",de_mDEAS1,0)
+
+// Tournament MOD A02-5C, based on 2.4: adj. TOURNEY MODE (PINBALL/MANSION letters and jackpot per player); defaults free play, 2 tilt warnings
+DE_ROMSTART88(play_a25c,"play2-5c.b5",CRC(f4f8ca60) SHA1(413b0ef406d910a5892fd4baf90b5236d5c64f6c),
+                   "play2-5c.c5",CRC(535cae9b) SHA1(faa88657b019f30e039c77b8f55ad429580e1fea))
+DE1S_SOUNDROM244(  "pbsnd7.dat",CRC(c2cf2cc5) SHA1(1277704b1b38558c341b52da5e06ffa9f07942ad),       //F7 on schem (sound)
+                   "pbsnd6.dat",CRC(c2570631) SHA1(135db5b923689884c73aa5ce48f566db7f1cf831),       //F6 on schem (voice1)
+                   "pbsnd5.dat",CRC(0fd30569) SHA1(0bf53fe4b5dffb5e15212c3371f51e98ad14e258))       //F4 on schem (voice2)
+DE_ROMEND
+CORE_CLONEDEF(play,a25c,a24,"Playboy 35th Anniversary (2.5C Tournament MOD)",2026,"Data East",de_mDEAS1,0)
 
 /*-----------------------------------------------------------------------------------
 / Monday Night Football - CPU Rev 2 /Alpha Type 3 16/32K Roms - 32/64K Sound Roms
@@ -323,6 +341,15 @@ DE1S_SOUNDROM244(  "potof7.rom",CRC(2e60b2e3) SHA1(0be89fc9b2c6548392febb35c1ace
 DE_ROMEND
 CORE_CLONEDEF(poto,a29,a32,"Phantom of the Opera, The (2.9)",1990,"Data East",de_mDEAS1,0)
 
+// Tournament MOD A03-3C, based on 3.2: adj. TOURNEY MODE (letters/jackpot per player, fixed trapdoor/bank award order) and 2X SCORES; defaults free play, 2 tilt warnings
+DE_ROMSTART48(poto_a33c,"potob5.3-3c",CRC(0c4015be) SHA1(4f8a49bdc0c624c496d140bc1f76618e58cc46a7),
+                   "potoc5.3-3c",CRC(376537ce) SHA1(d6c46d1ac8aeadc9795c2feee1749b5d84f7efb3))
+DE1S_SOUNDROM244(  "potof7.rom",CRC(2e60b2e3) SHA1(0be89fc9b2c6548392febb35c1ace0eb912fc73f),       //7f
+                   "potof6.rom",CRC(62b8f74b) SHA1(f82c706b88f49341bab9014bd83371259eb53b47),       //6f
+                   "potof5.rom",CRC(5a0537a8) SHA1(26724441d7e2edd7725337b262d95448499151ad))       //4f
+DE_ROMEND
+CORE_CLONEDEF(poto,a33c,a32,"Phantom of the Opera, The (3.3C Tournament MOD)",2026,"Data East",de_mDEAS1,0)
+
 /*-------------------------------------------------------------------------------
 / King Kong - CPU Rev 3 /Alpha Type 3 16/32K Roms - 32/64K Sound Roms
 /-------------------------------------------------------------------------------*/
@@ -382,6 +409,15 @@ DE1S_SOUNDROM244(  "bttfsf7.rom",CRC(7673146e) SHA1(d6bd7cf39c78c8aff0b1a0b6cfd4
 DE_ROMEND
 CORE_CLONEDEF(bttf,g27,a28,"Back to the Future (2.7 German)",199?,"Data East",de_mDEAS1,0)
 
+// Tournament MOD A02-9 C, based on 2.8: adj. TOURNEY MODE (DeLorean letters per player, rising points-only skill shots, none after a lock); defaults free play, 2 tilt warnings
+DE_ROMSTART48(bttf_a29c,"bttfb5.2-9",CRC(69eb3f10) SHA1(ca56f385a4c1baabeb908ab6ff6a8c94c36bec52),
+                   "bttfc5.2-9",CRC(d351338c) SHA1(45478d103d3602c6efea22796109ac3f96bbb317))
+DE1S_SOUNDROM244(  "bttfsf7.rom",CRC(7673146e) SHA1(d6bd7cf39c78c8aff0b1a0b6cfd46a2a8ce9e086),      //7f
+                   "bttfsf6.rom",CRC(468a8d9c) SHA1(713cf84cc5f0531e2e9f7aaa58ebeb53c28ba395),      //6f
+                   "bttfsf5.rom",CRC(37a6f6b8) SHA1(ebd603d36527a2af25dcda1fde5cdf9a34d1f9cd))      //4f
+DE_ROMEND
+CORE_CLONEDEF(bttf,a29c,a28,"Back to the Future (2.9C Tournament MOD)",2026,"Data East",de_mDEAS1,0)
+
 /*------------------------------------------------------------------------
 / The Simpsons - CPU Rev 3 /Alpha Type 3 16/32K Roms - 32/128K Sound Roms
 /------------------------------------------------------------------------*/
@@ -402,6 +438,15 @@ DE1S_SOUNDROM288(   "simpf7.rom",CRC(a36febbc) SHA1(3b96e05f797dd0dc0d4d52544ed9
                     "simpf5.rom",CRC(bd0671ae) SHA1(b116a23db956a3dd9fc138ec25af250885ba4ef5))       //4f
 DE_ROMEND
 CORE_CLONEDEF(simp,a20,a27,"Simpsons, The (2.0)",1990,"Data East",de_mDEAS1,0)
+
+// Tournament MOD A02-9C, based on 2.7: adj. 50 TOURNAMENT MODE (MILLIONS letters per player, MYSTERY always 500K), jackpot cleared at game start; defaults free play, 2 tilt warnings
+DE_ROMSTART48(simp_a29c,"simpb5.2-9c",CRC(5d0ba5a6) SHA1(fd202c85128420ddb6a69443e697fa444844b87c),
+                    "simpc5.2-9c",CRC(c47f19c9) SHA1(29f0c7f6189513969c15cdbad0f4e24718bf3cc8))
+DE1S_SOUNDROM288(   "simpf7.rom",CRC(a36febbc) SHA1(3b96e05f797dd0dc0d4d52544ed995d477991a9f),       //7f
+                    "simpf6.rom",CRC(2eb32ed0) SHA1(e7bc3291cb88bf70010865f64496a3ca393257e7),       //6f
+                    "simpf5.rom",CRC(bd0671ae) SHA1(b116a23db956a3dd9fc138ec25af250885ba4ef5))       //4f
+DE_ROMEND
+CORE_CLONEDEF(simp,a29c,a27,"Simpsons, The (2.9C Tournament MOD)",2026,"Data East",de_mDEAS1,0)
 
 /***********************************************************************/
 /*************** GAMES USING 128X16 DMD DISPLAY ************************/

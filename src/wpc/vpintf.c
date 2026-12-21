@@ -41,8 +41,8 @@ int vp_getLamp(int lampNo) {
   if (lampNo < 0) return 0;
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nLamps && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_LAMPS))
-    return (int)saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + lampNo].value);
-  return (coreGlobals.lampMatrix[lampNo/8]>>(lampNo%8)) & 0x01;
+    return (int)saturatedByte(core_outputs()->value[CORE_MODOUT_LAMP0 + lampNo]);
+  return (core_outputs()->lampMatrix[lampNo/8]>>(lampNo%8)) & 0x01;
 }
 
 /*------------------------------------
@@ -61,8 +61,8 @@ int vp_getGI(int giNo)
 {
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nGI && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_GI))
-    return (giNo >= 0 && giNo < CORE_MODOUT_GI_MAX) ? (int)saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_GI0 + giNo].value) : 0;
-  return (giNo >= 0 && giNo < CORE_MAXGI) ? coreGlobals.gi[giNo] : 0;
+    return (giNo >= 0 && giNo < CORE_MODOUT_GI_MAX) ? (int)saturatedByte(core_outputs()->value[CORE_MODOUT_GI0 + giNo]) : 0;
+  return (giNo >= 0 && giNo < CORE_MAXGI) ? core_outputs()->gi[giNo] : 0;
 }
 
 /*-------------------------------------------
@@ -70,13 +70,14 @@ int vp_getGI(int giNo)
 /  returns number of changed lamps
 /-------------------------------------*/
 int vp_getChangedLamps(vp_tChgLamps chgStat) {
+  const core_tOutputs* const outputs = core_outputs(); // one publish for the whole list
   int idx = 0;
   /*-- fill in array --*/
   if (coreGlobals.nLamps && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_LAMPS))
   {
     int ii;
     for (ii = 0; ii < coreGlobals.nLamps; ii++) {
-      const UINT8 val = saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + ii].value);
+      const UINT8 val = saturatedByte(outputs->value[CORE_MODOUT_LAMP0 + ii]);
       if (val != locals.lastPhysicsOutput[CORE_MODOUT_LAMP0 + ii]) {
         chgStat[idx].lampNo = coreData && coreData->m2lamp ? coreData->m2lamp((ii / 8) + 1, ii & 7) : 0;
         chgStat[idx].currStat = val;
@@ -88,7 +89,7 @@ int vp_getChangedLamps(vp_tChgLamps chgStat) {
   else
   {
     UINT8 lampMatrix[CORE_MAXLAMPCOL];
-    memcpy(lampMatrix, (void*)coreGlobals.lampMatrix, sizeof(lampMatrix));
+    memcpy(lampMatrix, outputs->lampMatrix, sizeof(lampMatrix));
     const int hasSAMModulatedLeds = (core_gameData->gen & GEN_SAM) && (core_gameData->hw.lampCol > 2);
     const int nCol = CORE_STDLAMPCOLS + (hasSAMModulatedLeds ? 2 : core_gameData->hw.lampCol);
     int ii;
@@ -113,7 +114,7 @@ int vp_getChangedLamps(vp_tChgLamps chgStat) {
     // Backward compatibility for modulated LED & RGB LEDs of SAM hardware
     if (hasSAMModulatedLeds) {
       for (ii = 80; ii < coreGlobals.nLamps; ii++) {
-        const UINT8 val = saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_LAMP0 + ii].value);
+        const UINT8 val = saturatedByte(outputs->value[CORE_MODOUT_LAMP0 + ii]);
         if (val != locals.lastPhysicsOutput[CORE_MODOUT_LAMP0 + ii]) {
           chgStat[idx].lampNo = ii + 1;
           chgStat[idx].currStat = val;
@@ -204,12 +205,13 @@ int vp_getChangedSolenoids(vp_tChgSols chgStat)
 /  returns number of canged GIstrings
 /-------------------------------------*/
 int vp_getChangedGI(vp_tChgGIs chgStat) {
+  const core_tOutputs* const outputs = core_outputs(); // one publish for the whole list
   /*-- Physical output mode: return a physically meaningful value depending on the output type --*/
   if (coreGlobals.nGI && (options.usemodsol & CORE_MODOUT_ENABLE_PHYSOUT_GI))
   {
 	  int idx = 0;
 	  for (int i = 0; i < coreGlobals.nGI; i++) {
-		  UINT8 val = saturatedByte(coreGlobals.physicOutputState[CORE_MODOUT_GI0 + i].value);
+		  UINT8 val = saturatedByte(outputs->value[CORE_MODOUT_GI0 + i]);
 		  if (val != locals.lastPhysicsOutput[CORE_MODOUT_GI0 + i]) {
 			  chgStat[idx].giNo = i;
 			  chgStat[idx].currStat = val;
@@ -224,7 +226,7 @@ int vp_getChangedGI(vp_tChgGIs chgStat) {
   int allGI[CORE_MAXGI];
   int idx = 0;
   int ii;
-  memcpy(allGI, (void*)coreGlobals.gi, sizeof(allGI));
+  memcpy(allGI, outputs->gi, sizeof(allGI));
   for (ii = 0; ii < CORE_MAXGI; ii++) {
     if (allGI[ii] != locals.lastGI[ii]) {
       chgStat[idx].giNo     = ii;
@@ -321,7 +323,7 @@ void vp_setModOutputType(int output, int no, int type) {
 	else if (output == VP_OUT_ALPHASEG && 1 <= no && no <= coreGlobals.nAlphaSegs)
 		pos = CORE_MODOUT_SEG0 + no - 1;
 	if (pos != -1 && !core_is_pwm_output_driver_value(pos)) // the driver writes the value itself: no integrator for it (see core_set_pwm_output_driver_value)
-		core_set_pwm_output_type(pos, 1, type);
+		core_host_set_pwm_output_type(pos, type);
 }
 
 int vp_getModOutputType(int output, int no) {
@@ -336,7 +338,7 @@ int vp_getModOutputType(int output, int no) {
 		pos = CORE_MODOUT_SEG0 + no - 1;
 	else
 		return -1; // Undefined behavior
-	return coreGlobals.physicOutputState[pos].type;
+	return core_host_get_pwm_output_type(pos);
 }
 
 extern void time_fence_post(); // in cpuexec.c
@@ -363,19 +365,27 @@ int vp_getMech(int mechNo) {
 }
 
 void vp_setMechData(int para, int data) {
-  if      (para == 0) { mech_add(MECH_MAXMECH/2+data-1, &locals.md); memset(&locals.md, 0, sizeof(locals.md)); }
-  else if (para == 1) locals.md.sol1   = data;
-  else if (para == 2) locals.md.sol2   = data;
-  else if (para == 3) locals.md.length = data;
-  else if (para == 4) locals.md.steps  = data;
-  else if (para == 5) locals.md.type   = (locals.md.type & 0xfffffe00) | data;
-  else if (para == 6) locals.md.type   = (locals.md.type & 0xff0001ff) | (data<<9);
-  else if (para == 7) locals.md.type   = (locals.md.type & 0x00ffffff) | (data<<24);
-  else if (para == 8) locals.md.initialpos = data + 1;
-  else if (para % 10 == 0) locals.md.sw[para/10-1].swNo     = data;
-  else if (para % 10 == 1) locals.md.sw[para/10-1].startPos = data;
-  else if (para % 10 == 2) locals.md.sw[para/10-1].endPos   = data;
-  else if (para % 10 == 3) locals.md.sw[para/10-1].pulse    = data;
+  switch (para) {
+    case 0: core_host_mech_add(MECH_MAXMECH/2+data-1, &locals.md); memset(&locals.md, 0, sizeof(locals.md)); break;
+    case 1: locals.md.sol1   = data; break;
+    case 2: locals.md.sol2   = data; break;
+    case 3: locals.md.length = data; break;
+    case 4: locals.md.steps  = data; break;
+    case 5: locals.md.type   = (locals.md.type & 0xfffffe00) | data; break;
+    case 6: locals.md.type   = (locals.md.type & 0xff0001ff) | (data<<9); break;
+    case 7: locals.md.type   = (locals.md.type & 0x00ffffff) | (data<<24); break;
+    case 8: locals.md.initialpos = data + 1; break;
+    default: // 10*(n+1)+field: switch n's swNo, startPos, endPos, pulse; the script's index is checked
+      if (para >= 10 && para/10 - 1 < MECH_MAXMECHSW) {
+        mech_tSwData * const sw = &locals.md.sw[para/10 - 1];
+        switch (para % 10) {
+          case 0: sw->swNo     = data; break;
+          case 1: sw->startPos = data; break;
+          case 2: sw->endPos   = data; break;
+          case 3: sw->pulse    = data; break;
+        }
+      }
+  }
 }
 
 /*-------------------------------------------------

@@ -17,6 +17,7 @@
 #include "gts80.h"
 #include "sndbrd.h"
 #include "gts80s.h"
+#include "snd_cmd.h"
 #include "cpu/pps4/pps4.h"
 
 #if 0
@@ -221,6 +222,7 @@ static WRITE_HANDLER(port_w) {
 			}
 			if (sos) {
 				if (ioport < 0x0c) {
+					const UINT32 was = locals.solenoids;
 					locals.solenoids = (locals.solenoids & ~(1 << ioport)) | (!enable << ioport);
 #ifdef LISY_SUPPORT
 					//send the solenoid states to LISY1->Coil PIC
@@ -229,6 +231,10 @@ static WRITE_HANDLER(port_w) {
 #endif
 					if (ioport > 1 && ioport < 5) { // sound
 						if (!core_gameData->hw.soundBoard) {
+							// Without a sound board these lines ring the 10's, 100's and 1000's chimes
+							// (or start the three tones): log each as it comes on, by its solenoid number
+							if (locals.solenoids & ~was & (1 << ioport))
+								snd_cmd_log(0, ioport + 1);
 							if (locals.tones) discrete_sound_w(1 << (ioport - 2), !enable);
 						} else
 							snd_w(0, 0);

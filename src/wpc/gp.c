@@ -56,6 +56,7 @@ static struct {
   int sndCmdByte;		//Command byte assembled from the nibbles written so far
   int sndCmdNibbles;	//Number of nibbles shifted in since the lines were idle
   int sndCmdLast;		//Last nibble written to the sound lines
+  int chimeLast;		//Last solenoid number written to the first bank (Model 110 chimes)
 } locals;
 
 /* The MSU-3's program shifts every change of the sound lines into a byte (low nibble first)
@@ -118,12 +119,19 @@ static void GP_UpdateSolenoids (int bank, int data) {
     if (soldata != 0x0f) {
       if (core_gameData->hw.soundBoard == SNDBRD_GPSSU1 && (soldata < 2 || (soldata > 4 && soldata < 7)))
         sndbrd_0_data_w(GP_SCPUNO, soldata);
+      /* The Model 110 games have no sound board: these four solenoids ring the chimes (the SSU-1
+         of the later games takes over the same lines), so each strike is logged as the command
+         the SSU-1 would get, once per pulse. */
+      else if (!core_gameData->hw.soundBoard && (soldata < 2 || (soldata > 4 && soldata < 7)) && soldata != locals.chimeLast)
+        snd_cmd_log(0, soldata);
+      locals.chimeLast = soldata;
       sols = 1 << soldata;
       coreGlobals.pulsedSolState = (coreGlobals.pulsedSolState & mask) | sols;
       locals.solenoids |= sols;
       coreGlobals.solenoids = locals.solenoids;
     } else { // until we find another way to turn the solenoids back off...
       if (core_gameData->hw.soundBoard == SNDBRD_GPSSU1) sndbrd_0_data_w(0, soldata);
+      locals.chimeLast = soldata;
       coreGlobals.pulsedSolState &= mask;
       locals.solenoids &= mask;
     }
@@ -468,6 +476,7 @@ static void GP_common_init(void) {
   /* init sound */
   sndbrd_0_init(core_gameData->hw.soundBoard, GP_SCPUNO, memory_region(GP_MEMREG_SCPU), NULL, NULL);
   memset(&locals, 0, sizeof(locals));
+  locals.chimeLast = 0x0f;
   if (core_gameData->hw.soundBoard == SNDBRD_GPMSU3) {
     locals.sndCmdMode = 1;
     locals.sndCmdLast = 0x0f;

@@ -756,6 +756,17 @@ GTS3SOUND32512256(     "yrom1.bin",CRC(4ffb15b0) SHA1(de4e9b2ccca865deb259532001
 GTS3_ROMEND
 CORE_CLONEDEFNV(andrett4,andretti,"Mario Andretti (rev. T4)",1995,"Gottlieb",mGTS3DMDS, 0)
 
+// MOD v2.1 (shows #747/MOD): fuel trade and Pass/Yield pit fixes, adj. 52 POST UPS PER BALL (was inactivity timer), new adj. 84 TILT WARN NO PIT and 85 TRADES IN TOURNAMENT, tournament balance changes
+INITGAME2(andrettm, dispAndretti, FLIP8283, 4, SNDBRD_GTS3, 4)
+GTS3ROMSTART(andrettm, "gprom.bin", CRC(972b1ead) SHA1(0445b576165aaa16d202f8014218bd073d5bb95f))
+GTS3_DMD512_ROMSTART(  "dsprom.bin",CRC(fe69cfcd) SHA1(b358dffb9dc78a0741cbf919f8a776710da7fef1))
+GTS3SOUND32512256(     "yrom1.bin",CRC(4ffb15b0) SHA1(de4e9b2ccca865deb2595320015a149246795260),
+                       "drom1.bin",CRC(d472210c) SHA1(4607e6f928cb9a5f41175210ba0427b6cd50fb83),
+                       "arom1.bin",CRC(918c3270) SHA1(aa57d3bfba01e701b02ca7e4f0946144cfb7d4b1),
+                       "arom2.bin",CRC(3c61a2f7) SHA1(65cfb5d1261a1b0c219e1786b6635d7b0a188040))
+GTS3_ROMEND
+CORE_CLONEDEFNV(andrettm,andretti,"Mario Andretti (MOD v2.1)",2026,"Gottlieb",mGTS3DMDS, 0)
+
 /*-------------------------------------------------------------------
 / Barb Wire (#748)
 /-------------------------------------------------------------------*/

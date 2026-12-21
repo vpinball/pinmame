@@ -208,9 +208,11 @@ static INTERRUPT_GEN(s11_vblank) {
  #  error "Need to update smooth formula"
  #endif
 #endif
-  coreGlobals.solenoids = locals.solsmooth[0];
+  // One store: hosts poll solenoids from their own thread
 #if S11_SOLSMOOTH > 1
-  coreGlobals.solenoids |= locals.solsmooth[1];
+  coreGlobals.solenoids = locals.solsmooth[0] | locals.solsmooth[1];
+#else
+  coreGlobals.solenoids = locals.solsmooth[0];
 #endif
   coreGlobals.solenoids2 = (coreGlobals.solenoids2 & 0xFFFF00FF) | (locals.extSol << 8);
 #if defined(LISY_SUPPORT)

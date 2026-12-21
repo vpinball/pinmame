@@ -8,6 +8,7 @@
 #include "cpu/z80/z80.h"
 #include "sound/mea8000.h"
 #include "machine/z80fmly.h"
+#include "snd_cmd.h"
 
 static struct {
   int swCol, dispCnt, isWf;
@@ -41,7 +42,7 @@ static WRITE_HANDLER(to1_w) {
 }
 
 static z80ctc_interface ctc_intf = {
-  1,				/* 1 chip */
+  1,			/* 1 chip */
   { 0 },		/* clock (0 = CPU 0 clock) */
   { 0 },		/* timer disables (none) */
   { ctc_interrupt },
@@ -119,8 +120,11 @@ static SWITCH_UPDATE(STARGAME) {
 #endif /* MAME_DEBUG */
 }
 
+/* The sound board has no SNDBRD interface: the game writes the command to a latch and raises the
+   sound CPU's NMI, so the latched byte is the sound command. */
 static WRITE_HANDLER(port_00_w) {
   locals.sndCmd = data;
+  snd_cmd_log(0, data);
   cpu_set_nmi_line(1, ASSERT_LINE);
 }
 

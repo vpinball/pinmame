@@ -71,6 +71,17 @@ Fixed and extended Sleic emulation (Bike Race, Io Moon, Pin-Ball), including som
 Fixed and extended Cirsa Sport 2000, including more i86 fixes and i8256 emulation
 Fixed and extended Stargame Mephisto, dto.
 Fixed a potential small problem with Bally VideoPins sound emulation
+"Hardwired" flippers (relay-gated, not the newer generation CPU-controlled ones) of all machines/generations now follow the cabinet buttons within about 1 ms instead of once per MAME-frame,
+ and so do the flipper switches the CPU reads on all machines (for hosts that employ TimeFence via VPinMAME & libPinMAME)
+The outputs hosts read (VPinMAME & libPinMAME; solenoids, lamps, GI, physical/PWM outputs) are published by the emulation at one instant now, at least every 1 ms of emulated time
+ and before each TimeFence wait; solenoid changes (OnSolenoid) are reported at that rate instead of once per MAME-frame (physical outputs with levels,
+ like flashers or modulated coils: turning on/off at that rate, other level changes still once per MAME-frame)
+The fast flip GameOn of WPC and Whitestar now follows within 1 ms instead of up to 4 MAME-frames
+Whitestar and Pinball 2000 flipper coils switch on as soon as the ROM drives them (Pinball 2000 without physical outputs: ~3 ms instead of 7-20 ms, and off again instead of 27-34 ms later)
+WPC Fliptronic and Pinball 2000 flipper outputs report a release after 15 ms instead of 60 ms with physical outputs
+Fixed enabling physical outputs late in a session no longer to stall the emulation for up to seconds
+Fixed races between the host & emulation thread: flipper button presses or releases could get lost, a held switch could briefly read open, and polled solenoids/lamps/segments could briefly read off
+ (e.g. fast flip GameOn of WPC/Whitestar, System 11/Data East and Alvin G coils, Whitestar and Spectra lamps); Mech setup (Controller.Mech, PinmameSetMech) and output types (Controller.SolMask 1001+, PinmameSetModOutputType) are now applied on the emulation thread
 Added physical/PWM DMD support to Capcom games (potentially leading to more brightness levels being displayed if the CPU triggers it)
  and improve DMD timing
 Added physical/PWM (dimmed) segment support to System 11 games
@@ -112,6 +123,7 @@ In general, (almost) all DMD/mini-DMD outputs have been moved to the proper phys
 Implemented memory protect logic/coin-door-switch on Sega/Stern WhiteStar games: Previously, the coin door was always considered to be open, but the coin door message doesn't get displayed if the door is already open on boot. It will only display after the door has been closed and then reopened.
 Rewired Striker Xtreme, Playboy and Sharkey's Shootout to use the J2 auxiliary-data latch of 520-5192 (fixes e.g. center and outlane pegs stuck in up position for Sharkey's)
 Fixed trolls in Medieval Madness
+Fixed Hurricane and Party Zone L-x/D-x using the Fliptronic board emulation path (as only Party Zone F-x has one)
 Improved Taito reset/(re-)load behavior (on real machines, it tries to resume the resetted game, PinMAME instead now forces the machine into a stable 'new' state/attract-mode)
 Changed the Taito service keys to match VPX's taito.vbs: 6 Statistics, 7 Test/Reset, 8 Adjustments, 9 Diagnostics, 0 Enter, - Configurations, PgUp box door, PgDn sound test
 Improved sound for Metal Man, and a bit for Jolly Park and Verne's World (in general, slightly more authentic MSM5205 sound)
@@ -141,22 +153,35 @@ Fixed sound problems if a OKI6295 game is used after a OKI6376 game (e.g. GTS3 a
 Added manual sound commands (sound commander) for the Bally Cheap Squeak and Turbo Cheap Squeak and Nuova Bell -51N sound boards
 Sound commander's commands are now also passed to libPinMAME's sound command callback
 Added or fixed the sound command logging and altsound handling for the following machines/generations:
+ Allied Leisure (chimes)
  Atari Gen1/2
  Bally MPU-17/MPU-35: it now filters only the commands the game sends to the -32/-50, -51, -56, Squawk & Talk and Cheap Squeak boards, and to Nuova Bell's -51N, -61N and own sound boards
  Bally 6803: one byte per command (the one the sound strobe goes out with), not every write of port 1
  Bally Video Pins
  Capcom
+ Game Plan Model 110 (chimes)
  Game Plan MSU-3
+ Gottlieb Strikes N' Spares (OKI phrases)
+ Gottlieb System 1 without sound board (chimes/tones)
  Hankin
  Early Inder
+ Juegos Populares
+ Micropin (Pentacup)
  Mr. Game
+ NSM
+ Peyper Lancelot
  Pinball 2000
  Playmatic Sound-3 (Cerberus)
  Playmatic Zira
  Romstar's Goofy Hoops
+ Rotation VIII
+ Slalom (Slalom Code 0.3, Bloody Roller)
+ Spectra IV
  Spinball / Inder
+ Stargame (Space Ship, White Force)
  Stern SB-300
  Tecnoplay Scramble
+ Video Dens
  Whirlwind: the bytes that drive the solenoid overlay board are no longer also logged as sound commands
  Zaccaria 1311
 Slightly improved Williams System 3-7, 9/11 and WPC89 sound boards output (some loud sounds did clip (e.g. Addams Family))
@@ -261,11 +286,12 @@ Gottlieb: renamed Monte Carlo (German) to German rev.1
 
 Clones:
 Addams Family, The (L-5 Prototype D-7 LED Ghost Fix + Ballsaver MOD), (H-4/I-4 LED Ghost Fix + Ballsaver MOD)
-Addams Family Special Collectors Edition / Gold, The (H-3/I-3 LED Ghost Fix + Ballsaver MOD)
+Addams Family Special Collectors Edition / Gold, The (H-3/I-3 LED Ghost Fix + Ballsaver MOD), (H-4 B5 MOD)
 Adventures of Rocky and Bullwinkle and Friends 1.03 (Italian), 1.10 (Belgian) (note that both dumps are incomplete, the italian set may be correct though, but the belgian one misses the display, so does not feature belgian text)
 Al's Garage Band Goes On A World Tour R09a (maybe newest version that exists? at least the newest one for the prototype/version-A/double-lock variants of the game)
 Arena (rev. 2) (most likely official, but unreleased so far, makes it the newest version available)
 Atlantis (rev. 3 Tournament MOD v3931)
+Back to the Future (2.9C Tournament MOD)
 Bad Cats LF-1 (French)
 Bad Cats (The Cat's Meow) (MOD 1.2 & 1.3)
 Bike Race (V4.1) (V4.1, press start MOD, free play) (V4.1, press start MOD, free play, English)
@@ -279,6 +305,7 @@ Diner LA-4 (Fixed Right Ramp MOD)
 Dragonfist (MOD 17)
 F-14 Tomcat (L-F MOD)
 Funhouse 9.07H (Ballsaver MOD), 9.05H + (Ballsaver MOD) (both are independently done versions)
+Getaway: High Speed II, The (L-6 B3 MOD)
 Gorgar L-2 (most likely official, but unreleased so far, makes it the newest version available)
 High Speed G-4 (aka German PROTO4), L-1 (but coming from a Unidesa / Cirsa licensed board)
 Hurricane (D-2 LED Ghost Fix + Ball Saver MOD), (L-2C Competition MOD)
@@ -286,25 +313,33 @@ Io Moon (earlier ROM revision), (PRESS START tournament MOD), (tournament MOD, f
 Jolly Park (MOD no flipper kill, locks protected, ball saver fixes, tilt warnings)
 Mach 2 (MOD no flipper kill, locks protected, ball saver fix) (for both sets)
 Machine: Bride of Pinbot, The (L-8 Tournament MOD)
+Mario Andretti (MOD v2.1)
 Mata Hari (Free Play and MODified rules, 6 and 7 digit versions (latter requires DIP 19 on))
 Maverick 4.04 (German, Display 4.00)
 Monte Carlo (German) (most likely older revision than existing one, see above)
 MotorDome (rev. F(?)) (makes it the newest version available)
+NBA Fastbreak (3.1M Easy Trivia MOD)
+Phantom of the Opera, The (3.3C Tournament MOD)
 Pin-Bot J-5 (PEMBOT (no relation)) (MOD)
+Playboy 35th Anniversary (2.5C Tournament MOD)
 Police Force LX-5a & LX-5pi(Post INDISC) (MOD)
 Rollergames TA-2 (LA-2C competition MOD based Tournament Edition)
 Rolling Stones V21 (unreleased so far, makes it the newest version available)
+Simpsons, The (2.9C Tournament MOD)
 Sleic Pin-Ball (end-of-game scores MOD, free play)
 Soccer Kings (alternate set 2)
+Sorcerer (L-3 V037 Tournament Edition MOD)
 STTNG LX-9 (MOD) (using the special L-1 sound roms, note that the special callouts can be turned off completely within the game menu), LA-7
 Super Mario Bros. (Spanish / Vifico license) (rev.1 and (most likely) rev.2)
 Surf 'n Safari (Tournament MOD)
 Swords of Fury (Richrom/Lionman MOD V1, with and without swords sounds)
-Terminator 2: Judgment Day (L-2, P-1 Sound)
+Terminator 2: Judgment Day (L-2, P-1 Sound), (L-8F & L-83/9 B1 bugfix MODs)
+Time Machine (2.5C Tournament MOD)
 Transporter the Rescue L-3 (Fixed Jackpot MOD), LX-4 (Competition MOD in 2 variants: 'adult' and clean (one replaced word))
 Verne's World (MOD serve fix, 60s timeout, last game scores, PRESS START), (add-on MOD, so plus: no flipper kill, locks protected, ball saver fixes, tilt warnings)
 Victory (tournament/competition MOD 1.1 & 1.2 & 1.3)
 Waterworld (rev.5-FIX MOD)
+White Water (LH-7 B17 MOD)
 World Cup Soccer LA-1
 
 

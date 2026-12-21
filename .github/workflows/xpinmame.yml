@@ -61,8 +61,9 @@ jobs:
           brew install xquartz
 
       - if: matrix.os == 'ubuntu-24.04'
-        run: |    
-          sudo apt install libx11-dev libxv-dev libasound2-dev
+        run: |
+          sudo apt update
+          sudo apt install -y libx11-dev libxv-dev libasound2-dev
       - name: Build xpinmame-${{ matrix.platform }}
         run: |
           cp cmake/xpinmame/CMakeLists_${{ matrix.platform }}.txt CMakeLists.txt

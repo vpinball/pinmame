@@ -475,7 +475,9 @@ DRIVER(torp,a16)        //               08/88 Torpedo Alley (1.6)
 DRIVER(tmac,a18)        //Data East MPU: 12/88 Time Machine (1.8)
 DRIVER(tmac,g18)        //               12/88 Time Machine (1.8 German)
 DRIVER(tmac,a24)        //               12/88 Time Machine (2.4)
+DRIVER(tmac,a25c)       //               12/26 Time Machine (2.5C Tournament MOD)
 DRIVER(play,a24)        //Data East MPU: 05/89 Playboy 35th Anniversary
+DRIVER(play,a25c)       //               12/26 Playboy 35th Anniversary (2.5C Tournament MOD)
 //2 x 16 A/N Display
 DRIVER(mnfb,c27)        //Data East MPU: 09/89 ABC Monday Night Football (2.7, 50cts)
 DRIVER(mnfb,c29)        //               09/89 ABC Monday Night Football (2.9, 50cts)
@@ -485,14 +487,17 @@ DRIVER(robo,a34)        //               11/89 Robocop (3.4)
 DRIVER(poto,a32)        //Data East MPU: 01/90 Phantom of the Opera (3.2)
 DRIVER(poto,a31)        //               01/90 Phantom of the Opera (3.1)
 DRIVER(poto,a29)        //               01/90 Phantom of the Opera (2.9)
+DRIVER(poto,a33c)       //               12/26 Phantom of the Opera (3.3C Tournament MOD)
 DRIVER(kiko,a10)        //Data East MPU: 01/90 King Kong (1.0)
 DRIVER(bttf,a20)        //Data East MPU: 06/90 Back to the Future (2.0)
 DRIVER(bttf,a21)        //               ??/90 Back to the Future (2.1)
 DRIVER(bttf,a27)        //               12/90 Back to the Future (2.7)
 DRIVER(bttf,g27)        //               ??/9? Back to the Future (2.7 German)
 DRIVER(bttf,a28)        //               12/90 Back to the Future (2.8)
+DRIVER(bttf,a29c)       //               12/26 Back to the Future (2.9C Tournament MOD)
 DRIVER(simp,a20)        //Data East MPU: 09/90 Simpsons, The (2.0)
 DRIVER(simp,a27)        //               09/90 Simpsons, The (2.7)
+DRIVER(simp,a29c)       //               12/26 Simpsons, The (2.9C Tournament MOD)
 //DMD 128 x 16
 DRIVER(ckpt,a17)        //Data East MPU: 02/91 Checkpoint
 DRIVER(tmnt,a07)        //Data East MPU: 04/91 Teenage Mutant Ninja Turtles (A 0.7 VUK Prototype)
@@ -967,6 +972,7 @@ DRIVERNV(waterwl5f)     //          11/26 Waterworld (rev.5-FIX MOD)
 DRIVERNV(waterwl2)      //                Waterworld (rev.2)
 DRIVERNV(andretti)      //S3-747:   12/95 Mario Andretti
 DRIVERNV(andrett4)      //                Mario Andretti (rev.T4)
+DRIVERNV(andrettm)      //          12/26 Mario Andretti (MOD v2.1)
 DRIVERNV(barbwire)      //S3-748:   04/96 Barb Wire
 DRIVERNV(brooks)        //S3-749:   08/96 Brooks & Dunn (rev.T1, never produced)
 
@@ -2794,6 +2800,7 @@ DRIVER(szone,l2)        //S9-916:   ??/84 W Strike Zone (L-2) (Shuffle)
 DRIVER(szone,l5)        //          ??/84 W Strike Zone (L-5) (Shuffle)
 DRIVER(sorcr,l1)        //S9-532:   03/85 W Sorcerer (L-1)
 DRIVER(sorcr,l2)        //          03/85 W Sorcerer (L-2)
+DRIVER(sorcr,l3)        //          12/26   Sorcerer (L-3 V037 Tournament Edition MOD)
 DRIVER(comet,l4)        //S9-540:   06/85 W Comet (L-4)
 DRIVER(comet,l5)        //          06/85 W Comet (L-5)
 //System 10
@@ -3035,6 +3042,8 @@ DRIVER(t2,l81)          //                  Terminator 2: Judgment Day (L-81) At
 DRIVER(t2,l82)          //                  Terminator 2: Judgment Day (L-82) Hacked attract routines
 DRIVER(t2,l83)          //          06/22   Terminator 2: Judgment Day (L-83) Profanity and bugfixes/MOD and LED Ghost Fix
 DRIVER(t2,l84)          //          05/23   Terminator 2: Judgment Day (L-84) Profanity and bugfixes/MOD and LED Ghost Fix
+DRIVER(t2,l8f)          //          12/26   Terminator 2: Judgment Day (L-8F) bugfix MOD
+DRIVER(t2,l9)           //          12/26   Terminator 2: Judgment Day (L-83/9 B1) Profanity and bugfix MOD
 DRIVER(t2,p2f)          //          12/91 W Terminator 2: Judgment Day (Profanity Speech version)
 DRIVER(t2,p2g)          //                  Terminator 2: Judgment Day (Profanity Speech version) LED Ghost Fix
 DRIVER(t2,f19)          //          ??/??   Terminator 2: Judgment Day (FreeWPC 0.19)
@@ -3095,6 +3104,7 @@ DRIVER(gw,d3)           //                  Getaway: High Speed II, The (D-3) LE
 DRIVER(gw,l5)           //          12/92 W Getaway: High Speed II, The (L-5)
 DRIVER(gw,d5)           //                  Getaway: High Speed II, The (D-5) LED Ghost Fix
 DRIVER(gw,l5c)          //          08/17   Getaway: High Speed II, The (L-5C Competition MOD)
+DRIVER(gw,l6)           //          12/26   Getaway: High Speed II, The (L-6 B3 MOD)
 DRIVER(br,p17)          //WPC-213:  05/92 B Black Rose (P-17)
 DRIVER(br,p18)          //                  Black Rose (P-18) LED Ghost Fix
 DRIVER(br,l1)           //          08/92 B Black Rose (L-1)
@@ -3144,6 +3154,7 @@ DRIVER(ww,d5)           //                  White Water (D-5) LED Ghost Fix
 DRIVER(ww,lh5)          //          10/00 W White Water (LH-5)
 DRIVER(ww,lh6)          //          12/05 W White Water (LH-6)
 DRIVER(ww,lh6c)         //                  White Water (LH-6 Coin Play)
+DRIVER(ww,lh7)          //          12/26   White Water (LH-7 B17 MOD)
 DRIVER(ww,bfr01)        //          07/16 W White Water (FreeWPC/Bigfoot R0.1)
 DRIVER(ww,bfr01b)       //          03/18 W White Water (FreeWPC/Bigfoot R0.1b)
 DRIVER(ww,bfr01c)       //          04/18 W White Water (FreeWPC/Bigfoot R0.1c)
@@ -3267,6 +3278,7 @@ DRIVER(dm,dt101)        //          09/14   Demolition Man (FreeWPC/Demolition T
 DRIVER(tafg,h3)         //WPC-538:  ??/94 B Addams Family Special Collectors Edition / Gold, The (Home version)
 DRIVER(tafg,i3)         //                  Addams Family Special Collectors Edition / Gold, The (Home version, LED Ghost Fix)
 DRIVER(tafg,i3bs)       //          07/26   Addams Family Special Collectors Edition / Gold, The (Home version, Ballsave MOD + LED Ghost Fix)
+DRIVER(tafg,h4)         //          12/26   Addams Family Special Collectors Edition / Gold, The (H-4 B5 MOD)
 DRIVER(tafg,lx3)        //          10/94 B Addams Family Special Collectors Edition / Gold, The (LX-3)
 DRIVER(tafg,dx3)        //                  Addams Family Special Collectors Edition / Gold, The (DX-3) LED Ghost Fix
 DRIVER(tafg,la2)        //          10/94 B Addams Family Special Collectors Edition / Gold, The (LA-2)
@@ -3448,6 +3460,7 @@ DRIVER(nbaf,21)         //          05/97 B NBA Fastbreak (2.1, Sound S3.0)
 DRIVER(nbaf,22)         //          05/97 B NBA Fastbreak (2.2, Sound S3.0)
 DRIVER(nbaf,23)         //          06/97 B NBA Fastbreak (2.3, Sound S3.0)
 DRIVER(nbaf,31)         //          09/97 B NBA Fastbreak (3.1, Sound S3.0)
+DRIVER(nbaf,31m)        //          12/26   NBA Fastbreak (3.1M Easy Trivia MOD, Sound S3.0)
 DRIVER(mm,05)           //WPC-559:  06/97 W Medieval Madness (0.5 Prototype)
 DRIVER(mm,10)           //          07/97 W Medieval Madness (1.0)
 DRIVER(mm,10u)          //          ??/06 W Medieval Madness (1.0 Ultrapin)

@@ -10,6 +10,7 @@
 #include "sim.h"
 #include "cpu/z80/z80.h"
 #include "machine/z80fmly.h"
+#include "snd_cmd.h"
 
 static struct {
   UINT8 sndCmd, msmData;
@@ -40,7 +41,7 @@ static WRITE_HANDLER(to0_w) {
 }
 
 static z80ctc_interface ctc_intf = {
-  1,				/* 1 chip */
+  1,			/* 1 chip */
   { 0 },		/* clock (0 = CPU 0 clock) */
   { 0 },		/* timer disables (none) */
   { ctc_interrupt },
@@ -180,8 +181,11 @@ static WRITE_HANDLER(dispData_w) {
   locals.dispCnt++;
 }
 
+/* The sound board has no SNDBRD interface: the game writes the command to a latch and pulses the
+   sound CPU's NMI, so the latched byte is the sound command. */
 static WRITE_HANDLER(snd_w) {
   locals.sndCmd = data;
+  snd_cmd_log(0, data);
   cpu_set_nmi_line(1, PULSE_LINE);
 }
 

@@ -175,14 +175,15 @@ static WRITE_HANDLER(via0b_w) {
           locals.lampRow = ~data;
           if (singleBitSet(locals.lampRow)) {
             int colNum = core_BitColToNum(locals.lampRow);
-            coreGlobals.lampMatrix[colNum] = locals.lampData;
+            UINT8 lamps = locals.lampData;
             // column 4 is additionally fed with all 0 on champion, so buffer the previous value a while
             if (core_gameData->hw.lampCol && colNum == 4) {
               locals.col4[0] = locals.col4[1];
               locals.col4[1] = locals.col4[2];
               locals.col4[2] = locals.lampData;
-              coreGlobals.lampMatrix[4] |= locals.col4[0] | locals.col4[1];
+              lamps |= locals.col4[0] | locals.col4[1];
             }
+            coreGlobals.lampMatrix[colNum] = lamps; // one store: hosts poll lampMatrix from their own thread
           }
           break;
         case 3:
