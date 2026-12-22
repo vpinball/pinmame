@@ -8,9 +8,19 @@
 #if (defined(_M_IX86_FP) && _M_IX86_FP >= 2) || defined(__SSE2__) || defined(_M_X64) || defined(_M_AMD64) || defined(__ia64__) || defined(__x86_64__)
  #define CORE_RGB_SIMD
  #include <emmintrin.h>
+ #define CORE_RGB_SLLI16(v, n) _mm_slli_epi16(v, n)
+ #define CORE_RGB_SRLI16(v, n) _mm_srli_epi16(v, n)
+ #define CORE_RGB_SLLI32(v, n) _mm_slli_epi32(v, n)
+ #define CORE_RGB_SRLI32(v, n) _mm_srli_epi32(v, n)
 #elif (defined(_M_ARM) || defined(_M_ARM64) || defined(__arm__) || defined(__arm64__) || defined(__aarch64__)) && (!defined(__ARM_ARCH) || __ARM_ARCH >= 7)
  #define CORE_RGB_SIMD // uses sse2neon then
  #include "../../ext/sse2neon.h"
+ /* Shifts by a constant as NEON's own immediate shifts: with MSVC, sse2neon builds its right shifts from C++ lambdas, which C
+    files cannot use, and its left shifts shift by a vector */
+ #define CORE_RGB_SLLI16(v, n) vreinterpretq_m128i_u16(vshlq_n_u16(vreinterpretq_u16_m128i(v), n))
+ #define CORE_RGB_SRLI16(v, n) vreinterpretq_m128i_u16(vshrq_n_u16(vreinterpretq_u16_m128i(v), n))
+ #define CORE_RGB_SLLI32(v, n) vreinterpretq_m128i_u32(vshlq_n_u32(vreinterpretq_u32_m128i(v), n))
+ #define CORE_RGB_SRLI32(v, n) vreinterpretq_m128i_u32(vshrq_n_u32(vreinterpretq_u32_m128i(v), n))
 #endif
 
 /* x / 255 for 0 <= x <= 255 * 255, exactly (checked over the whole range), without a division */
@@ -20,15 +30,15 @@
    EXPAND: the 8 pixels at src + i as 16-bit lanes of 8-bit r, g, b; STORE: those lanes as 0x00RRGGBB at dst + i */
 #define CORE_RGB565_EXPAND \
     const __m128i p = _mm_loadu_si128((const __m128i *)(src + i)); \
-    __m128i r = _mm_srli_epi16(p, 11); \
-    __m128i g = _mm_and_si128(_mm_srli_epi16(p, 5), m3f); \
+    __m128i r = CORE_RGB_SRLI16(p, 11); \
+    __m128i g = _mm_and_si128(CORE_RGB_SRLI16(p, 5), m3f); \
     __m128i b = _mm_and_si128(p, m1f); \
-    r = _mm_or_si128(_mm_slli_epi16(r, 3), _mm_srli_epi16(r, 2)); \
-    g = _mm_or_si128(_mm_slli_epi16(g, 2), _mm_srli_epi16(g, 4)); \
-    b = _mm_or_si128(_mm_slli_epi16(b, 3), _mm_srli_epi16(b, 2));
+    r = _mm_or_si128(CORE_RGB_SLLI16(r, 3), CORE_RGB_SRLI16(r, 2)); \
+    g = _mm_or_si128(CORE_RGB_SLLI16(g, 2), CORE_RGB_SRLI16(g, 4)); \
+    b = _mm_or_si128(CORE_RGB_SLLI16(b, 3), CORE_RGB_SRLI16(b, 2));
 /* 16-bit lanes of g << 8 | b, interleaved with r: 32-bit lanes of r << 16 | g << 8 | b */
 #define CORE_RGB565_STORE { \
-    const __m128i gb = _mm_or_si128(_mm_slli_epi16(g, 8), b); \
+    const __m128i gb = _mm_or_si128(CORE_RGB_SLLI16(g, 8), b); \
     _mm_storeu_si128((__m128i *)(dst + i), _mm_unpacklo_epi16(gb, r)); \
     _mm_storeu_si128((__m128i *)(dst + i + 4), _mm_unpackhi_epi16(gb, r)); }
 #define CORE_RGB565_SCALAR_EXPAND \
@@ -61,9 +71,9 @@ INLINE void core_rgb565_to_xrgb(UINT32 *dst, const UINT16 *src, const int n, con
       CORE_RGB565_EXPAND
       /* each lane at most 255 * 255, which fits 16 bits, as does the sum in CORE_RGB_DIV255 */
       r = _mm_mullo_epi16(r, lvl); g = _mm_mullo_epi16(g, lvl); b = _mm_mullo_epi16(b, lvl);
-      r = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(r, one), _mm_srli_epi16(r, 8)), 8);
-      g = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(g, one), _mm_srli_epi16(g, 8)), 8);
-      b = _mm_srli_epi16(_mm_add_epi16(_mm_add_epi16(b, one), _mm_srli_epi16(b, 8)), 8);
+      r = CORE_RGB_SRLI16(_mm_add_epi16(_mm_add_epi16(r, one), CORE_RGB_SRLI16(r, 8)), 8);
+      g = CORE_RGB_SRLI16(_mm_add_epi16(_mm_add_epi16(g, one), CORE_RGB_SRLI16(g, 8)), 8);
+      b = CORE_RGB_SRLI16(_mm_add_epi16(_mm_add_epi16(b, one), CORE_RGB_SRLI16(b, 8)), 8);
       CORE_RGB565_STORE
     }
 #endif
@@ -84,7 +94,7 @@ INLINE void core_rgba_to_xrgb(UINT32 *dst, const UINT8 *src, const int n)
   for (; i + 4 <= n; i += 4) {
     const __m128i p = _mm_loadu_si128((const __m128i *)(src + i * 4));
     _mm_storeu_si128((__m128i *)(dst + i), _mm_or_si128(_mm_and_si128(p, mff00),
-      _mm_or_si128(_mm_slli_epi32(_mm_and_si128(p, mff), 16), _mm_and_si128(_mm_srli_epi32(p, 16), mff))));
+      _mm_or_si128(CORE_RGB_SLLI32(_mm_and_si128(p, mff), 16), _mm_and_si128(CORE_RGB_SRLI32(p, 16), mff))));
   }
 #endif
   for (; i < n; i++)
