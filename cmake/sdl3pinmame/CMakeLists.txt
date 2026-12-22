@@ -514,6 +514,7 @@ add_executable(sdl3pinmame
    src/wpc/capgames.c
    src/wpc/core.c
    src/wpc/core.h
+   src/wpc/core_rgb.h
    src/wpc/dedmd.c
    src/wpc/dedmd.h
    src/wpc/degames.c

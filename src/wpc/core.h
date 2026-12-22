@@ -231,6 +231,7 @@ struct core_dispLayout {
   const UINT16 type;                             // Display type
   genf* videoRenderer;                           // CORE_VIDEO renderer
   struct core_dispLayout * const importedLayout; // CORE_IMPORT layout (see DISP_SEG_IMPORT)
+  genf* videoFrame;                              // CORE_VIDEO, optional: the picture in 32-bit colour for hosts (ptPinMAMEvideoFrame), instead of reading it back from the screen
   int index;                                     // index of this layout in the overall layout list (evaluated when machine is started)
 };
 typedef struct core_dispLayout core_tLCDLayout, *core_ptLCDLayout;
@@ -259,6 +260,25 @@ typedef enum {
 
 #define PINMAME_VIDEO_UPDATE(name) void (name)(struct mame_bitmap *bitmap, const struct rectangle *cliprect, core_tLCDLayout *layout)
 typedef void (*ptPinMAMEvidUpdate)(struct mame_bitmap *bitmap, const struct rectangle *cliprect, const core_tLCDLayout *layout);
+/* A CORE_VIDEO layout's picture as the source has it, for hosts that take colour frames (libpinmame): width x height
+   (layout->length x layout->start) pixels of 0x00RRGGBB, top row first, tightly packed. Called on the emulation thread right
+   after the layout's renderer. Returns 0 when the display shows nothing (the frame is then all black) */
+typedef int (*ptPinMAMEvideoFrame)(const core_tLCDLayout *layout, UINT32 *xrgb);
+/* A CORE_VIDEO renderer (ptPinMAMEvidUpdate) calls core_video_unchanged() when its picture is the same as on its previous
+   call (never on its first call after the machine starts), so hosts skip reading and comparing it (libpinmame).
+   core_video_is_unchanged(): whether the renderer that ran last did */
+extern void core_video_unchanged(void);
+extern int core_video_is_unchanged(void);
+/* For a renderer that knows its picture by a key, e.g. the frame number the game showed (0 for black): core_video_unchanged()
+   and 1 when the key is the previous call's. *last holds that key + 1, 0 before the first call: the machine init zeroes it */
+INLINE int core_video_key(UINT32 *last, UINT32 key) { if (*last == key + 1) { core_video_unchanged(); return 1; } *last = key + 1; return 0; }
+/* 1 where nothing shows the screen bitmap, so a renderer may leave an unchanged picture undrawn: libpinmame reads a layout's
+   area right after its renderer and only when it changed, and never displays the bitmap (on-screen messages included) */
+#ifdef LIBPINMAME
+#define CORE_VIDEO_KEEP_UNCHANGED 1
+#else
+#define CORE_VIDEO_KEEP_UNCHANGED 0
+#endif
 
 /*---------------------------------------
 / WPC driver constants

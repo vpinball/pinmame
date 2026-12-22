@@ -106,6 +106,7 @@ typedef struct {
 	void* pData;
 	int size;
 	unsigned int frameId;
+	UINT32* xrgb; // a CORE_VIDEO layout's picture from its frame function (core_dispLayout.videoFrame), allocated on first use
 } PinmameDisplay;
 
 static std::vector<PinmameDisplay*> _displays;
@@ -446,11 +447,90 @@ static bool IsPacked565Display(const int type)
 		&& (Machine->color_depth == 15);
 }
 
+/* With a plugin host (PinmameSetMsgAPI, i.e. VPX, which ships with libpinmame) every other video display is handed over
+   as b,g,r,a (CTLPI_DISPLAY_FORMAT_SBGRA8888): 32 bit sources pass through as they are and hosts upload it without widening.
+   Hosts that only use the C API keep three bytes per pixel */
+static bool IsBGRADisplay(const int type)
+{
+	return ((type & CORE_SEGMASK) == CORE_VIDEO) && !IsPacked565Display(type) && (msgLocals.msgApi != nullptr);
+}
+
 /******************************************************
  * UpdatePinmameDisplayBitmap
  ******************************************************/
 
-static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bitmap* p_bitmap)
+/* 0x00RRGGBB pixels to r,g,b bytes. Compares with what dst held only until the first difference, then just copies;
+   true when a byte changed, or when `changed` already was (it then only copies) */
+static bool CopyXRGBToRGB888(UINT8* __restrict dst, const UINT32* __restrict src, const int count, bool changed)
+{
+	int x = 0;
+#if defined(SSE_DISPLAY_OPT)
+	/* 16 pixels per step with SSE2 only (no byte shuffle, so sse2neon maps it 1:1 to NEON): swap red and blue, pack each
+	   64 bit lane's two pixels to 6 bytes, join both lanes to 12 bytes, then four of those to three full 16 byte stores */
+	const __m128i mG = _mm_set1_epi32(0x0000FF00), mR = _mm_set1_epi32(0x00FF0000), mB = _mm_set1_epi32(0x000000FF);
+	const __m128i mLo = _mm_set_epi32(0, 0x00FFFFFF, 0, 0x00FFFFFF), mHi = _mm_set_epi32(0x0000FFFF, (int)0xFF000000u, 0x0000FFFF, (int)0xFF000000u);
+	const auto pack12 = [&](const UINT32* const s4) { /* 4 pixels to 12 bytes, top 4 bytes zero */
+		const __m128i s = _mm_loadu_si128((const __m128i*)s4);
+		const __m128i p = _mm_or_si128(_mm_and_si128(s, mG), _mm_or_si128(_mm_and_si128(_mm_slli_epi32(s, 16), mR), _mm_and_si128(_mm_srli_epi32(s, 16), mB)));
+		const __m128i l = _mm_or_si128(_mm_and_si128(p, mLo), _mm_and_si128(_mm_srli_epi64(p, 8), mHi));
+		return _mm_or_si128(_mm_move_epi64(l), _mm_slli_si128(_mm_srli_si128(l, 8), 6));
+	};
+	const auto pack48 = [&](const UINT32* const s16, __m128i& o0, __m128i& o1, __m128i& o2) {
+		const __m128i v0 = pack12(s16), v1 = pack12(s16 + 4), v2 = pack12(s16 + 8), v3 = pack12(s16 + 12);
+		o0 = _mm_or_si128(v0, _mm_slli_si128(v1, 12));
+		o1 = _mm_or_si128(_mm_srli_si128(v1, 4), _mm_slli_si128(v2, 8));
+		o2 = _mm_or_si128(_mm_srli_si128(v2, 8), _mm_slli_si128(v3, 4));
+	};
+	__m128i o0, o1, o2;
+	for (; !changed && x + 16 <= count; x += 16, dst += 48) {
+		pack48(src + x, o0, o1, o2);
+		const __m128i d = _mm_or_si128(_mm_xor_si128(_mm_loadu_si128((const __m128i*)dst), o0),
+			_mm_or_si128(_mm_xor_si128(_mm_loadu_si128((const __m128i*)(dst + 16)), o1), _mm_xor_si128(_mm_loadu_si128((const __m128i*)(dst + 32)), o2)));
+		changed = _mm_movemask_epi8(_mm_cmpeq_epi8(d, _mm_setzero_si128())) != 0xFFFF;
+		_mm_storeu_si128((__m128i*)dst, o0);
+		_mm_storeu_si128((__m128i*)(dst + 16), o1);
+		_mm_storeu_si128((__m128i*)(dst + 32), o2);
+	}
+	for (; x + 16 <= count; x += 16, dst += 48) {
+		pack48(src + x, o0, o1, o2);
+		_mm_storeu_si128((__m128i*)dst, o0);
+		_mm_storeu_si128((__m128i*)(dst + 16), o1);
+		_mm_storeu_si128((__m128i*)(dst + 32), o2);
+	}
+#endif
+	for (; x < count; x++, dst += 3) {
+		const UINT32 c = src[x];
+		const UINT8 r = (UINT8)(c >> 16), g = (UINT8)(c >> 8), b = (UINT8)c;
+		changed |= ((dst[0] ^ r) | (dst[1] ^ g) | (dst[2] ^ b)) != 0;
+		dst[0] = r; dst[1] = g; dst[2] = b;
+	}
+	return changed;
+}
+
+/* 0x00RRGGBB pixels to 0xFFRRGGBB, i.e. b,g,r,a bytes on the little endian machines PinMAME runs on. Compares with what
+   dst held only until the first difference, then just copies; true when a pixel changed, or when `changed` already was */
+static bool CopyXRGBToBGRA(UINT32* __restrict dst, const UINT32* __restrict src, const int count, bool changed)
+{
+	int x = 0;
+#if defined(SSE_DISPLAY_OPT)
+	const __m128i alpha = _mm_set1_epi32((int)0xFF000000u);
+	for (; !changed && x + 4 <= count; x += 4) {
+		const __m128i p = _mm_or_si128(_mm_loadu_si128((const __m128i*)(src + x)), alpha);
+		changed = _mm_movemask_epi8(_mm_cmpeq_epi8(_mm_loadu_si128((const __m128i*)(dst + x)), p)) != 0xFFFF;
+		_mm_storeu_si128((__m128i*)(dst + x), p);
+	}
+	for (; x + 4 <= count; x += 4)
+		_mm_storeu_si128((__m128i*)(dst + x), _mm_or_si128(_mm_loadu_si128((const __m128i*)(src + x)), alpha));
+#endif
+	for (; x < count; x++) {
+		const UINT32 p = src[x] | 0xFF000000u;
+		changed |= dst[x] != p;
+		dst[x] = p;
+	}
+	return changed;
+}
+
+static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bitmap* p_bitmap, const struct core_dispLayout* coreLayout)
 {
 	UINT8* __restrict const dst = (UINT8*)pDisplay->pData;
 	bool diff = false;
@@ -460,7 +540,9 @@ static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bit
 	/* where the layout puts the display on the screen: a video display need not be the only one
 	   (Stern SPIKE 1 draws its LCD insert below the DMD) */
 	const int top = pDisplay->layout.top, left = pDisplay->layout.left;
-	const int incr = (rotation == 0) ? 3 : ((rotation == 1) ? height*3 : -height*3);
+	const bool bgra = (pDisplay->layout.depth == 32); /* see IsBGRADisplay() */
+	const int bpp = bgra ? 4 : 3;
+	const int incr = (rotation == 0) ? bpp : ((rotation == 1) ? height*bpp : -height*bpp);
 	/* A VIDEO_RGB_DIRECT screen holds packed colour, not palette indices - reading it through
 	   palette_get_color() gives nonsense, and for a 15 bpp bitmap the index runs up to 0x7fff,
 	   far past the palette. Machines with a true-colour screen (Pinball 2000's 640x240 among
@@ -468,43 +550,77 @@ static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bit
 	const int direct = (Machine->drv->video_attributes & VIDEO_RGB_DIRECT) != 0;
 	const int depth = p_bitmap->depth;
 
+	/* The renderer drew the same picture as in its previous call (core_video_unchanged): pData still holds it */
+	if (coreLayout && core_video_is_unchanged())
+		return false;
+
+	/* A layout with a frame function hands its picture over in 32-bit colour, as its source has it, rather than as it is
+	   drawn into PinMAME's screen (which may be palette based at 15 bits, e.g. Stern SPIKE 1's colour displays) */
+	if (coreLayout && coreLayout->videoFrame && (rotation == 0) && !IsPacked565Display(pDisplay->layout.type)) {
+		if (pDisplay->xrgb == nullptr)
+			pDisplay->xrgb = (UINT32*)calloc((size_t)width * height, sizeof(UINT32));
+		if (pDisplay->xrgb) {
+			((ptPinMAMEvideoFrame)coreLayout->videoFrame)(coreLayout, pDisplay->xrgb);
+			return bgra ? CopyXRGBToBGRA((UINT32*)dst, pDisplay->xrgb, width * height, false) : CopyXRGBToRGB888(dst, pDisplay->xrgb, width * height, false);
+		}
+	}
+
+	/* A 32 bpp direct colour screen (VIDEO_NEEDS_6BITS_PER_GUN): whole rows, not read() per pixel */
+	if (direct && (depth == 32) && (rotation == 0)) {
+		bool changed = false;
+		for (int y = 0; y < height; y++) {
+			const UINT32* const src = (const UINT32*)p_bitmap->line[top + y] + left;
+			changed = bgra ? CopyXRGBToBGRA((UINT32*)dst + (size_t)y * width, src, width, changed) : CopyXRGBToRGB888(dst + (size_t)y * width * 3, src, width, changed);
+		}
+		return changed;
+	}
+
 	/* Fast path for the larger highcolor screen of Pinball 2000 (640x480). Rather
 	   than fetch every pixel through the bitmap's read() function pointer and re-test the format per pixel,
 	   walk the rows directly - rp_16() is just ((UINT16*)line[y])[x], orientation being baked into the line pointers.
 	   The frame is kept packed in 16 bits rather than expanded to 888 - see Pack555To565() */
 	if (IsPacked565Display(pDisplay->layout.type)) {
 		assert(direct && (depth == 15) && (rotation == 0));
-		unsigned int changed = 0; /* Accumulated bitwise so that the comparison stays branch free */
+		bool changed = false; /* once a row differs, the rest are only copied, without reading what they held */
+#if defined(SSE_DISPLAY_OPT)
+		/* Lane wise throughout, so this is the same three terms eight pixels at a time with no shuffling */
+		const __m128i m7fe0 = _mm_set1_epi16(0x7fe0), m20 = _mm_set1_epi16(0x0020), m1f = _mm_set1_epi16(0x001f);
+		const auto pack8 = [&](const UINT16* const s8) {
+			const __m128i v = _mm_loadu_si128((const __m128i*)s8);
+			return _mm_or_si128(_mm_slli_epi16(_mm_and_si128(v, m7fe0), 1), _mm_or_si128(_mm_and_si128(_mm_srli_epi16(v, 4), m20), _mm_and_si128(v, m1f)));
+		};
+#endif
 		for (int y = 0; y < height; y++) {
 			const UINT16* __restrict const src = (const UINT16*)p_bitmap->line[top + y] + left;
 			UINT16* __restrict const row = (UINT16*)dst + (size_t)y * width;
 			int x = 0;
 #if defined(SSE_DISPLAY_OPT)
-			/* Lane wise throughout, so this is the same three terms eight pixels at a time with no shuffling */
-			const __m128i m7fe0 = _mm_set1_epi16(0x7fe0), m20 = _mm_set1_epi16(0x0020), m1f = _mm_set1_epi16(0x001f);
-			__m128i acc = _mm_setzero_si128();
-			for (; x + 8 <= width; x += 8) {
-				const __m128i v = _mm_loadu_si128((const __m128i*)(src + x));
-				const __m128i p = _mm_or_si128(_mm_slli_epi16(_mm_and_si128(v, m7fe0), 1),
-					_mm_or_si128(_mm_and_si128(_mm_srli_epi16(v, 4), m20), _mm_and_si128(v, m1f)));
-				acc = _mm_or_si128(acc, _mm_xor_si128(_mm_loadu_si128((const __m128i*)(row + x)), p));
-				_mm_storeu_si128((__m128i*)(row + x), p);
+			if (!changed) {
+				__m128i acc = _mm_setzero_si128();
+				for (; x + 8 <= width; x += 8) {
+					const __m128i p = pack8(src + x);
+					acc = _mm_or_si128(acc, _mm_xor_si128(_mm_loadu_si128((const __m128i*)(row + x)), p));
+					_mm_storeu_si128((__m128i*)(row + x), p);
+				}
+				/* Folded per row rather than kept as a vector across them */
+				changed = _mm_movemask_epi8(_mm_cmpeq_epi8(acc, _mm_setzero_si128())) != 0xFFFF;
 			}
-			/* Folded per row rather than kept as a vector across them */
-			changed |= (unsigned int)(_mm_movemask_epi8(_mm_cmpeq_epi8(acc, _mm_setzero_si128())) ^ 0xFFFF);
+			else
+				for (; x + 8 <= width; x += 8)
+					_mm_storeu_si128((__m128i*)(row + x), pack8(src + x));
 #endif
 			for (; x < width; x++) {
 				const UINT16 p = Pack555To565(src[x]);
-				changed |= (unsigned int)(row[x] ^ p);
+				changed |= row[x] != p;
 				row[x] = p;
 			}
 		}
-		return changed != 0;
+		return changed;
 	}
 
 	for (int y = 0; y < height; y++) {
 		int pos = (rotation == 0) ? y*width : ((rotation == 1) ? (height - 1 - y) : (y + (width - 1)*height));
-		pos *= 3;
+		pos *= bpp;
 		for (int x = 0; x < width; x++,pos+=incr) {
 			UINT8 r,g,b;
 			if (direct) {
@@ -515,6 +631,13 @@ static bool UpdatePinmameDisplayBitmap(PinmameDisplay* pDisplay, struct mame_bit
 			}
 			else
 				palette_get_color(p_bitmap->read(p_bitmap, left + x, top + y), &r, &g, &b);
+			if (bgra) {
+				diff |= (dst[pos] != b || dst[pos + 1] != g || dst[pos + 2] != r);
+				dst[pos    ] = b;
+				dst[pos + 1] = g;
+				dst[pos + 2] = r; /* alpha is set to 255 when the buffer is allocated */
+				continue;
+			}
 			diff |= (dst[pos] != r || dst[pos + 1] != g || dst[pos + 2] != b);
 			dst[pos    ] = r;
 			dst[pos + 1] = g;
@@ -759,7 +882,7 @@ extern "C" void libpinmame_update_display(const struct core_dispLayout* layout, 
 	int index = layout == nullptr ? ((int)_displays.size() - 1) : layout->index;
 	PinmameDisplay* pDisplay = _displays[index];
 	if ((pDisplay->layout.type & CORE_SEGMASK) == CORE_VIDEO) {
-		const bool changed = UpdatePinmameDisplayBitmap(pDisplay, (mame_bitmap*)p_data);
+		const bool changed = UpdatePinmameDisplayBitmap(pDisplay, (mame_bitmap*)p_data, layout);
 		if (changed)
 			pDisplay->frameId++;
 		if (_p_Config->cb_OnDisplayUpdated)
@@ -1189,11 +1312,13 @@ extern "C" void OnStateChange(const int state)
 			pDisplay->layout.left = layout->left;
 			if ((layout->type & CORE_SEGMASK) == CORE_VIDEO) {
 				const bool packed565 = IsPacked565Display(layout->type);
+				const bool bgra = IsBGRADisplay(layout->type);
 				pDisplay->layout.width = layout->length;
 				pDisplay->layout.height = layout->start;
-				/* Consumers of cb_OnDisplayUpdated have to read depth to know how the frame is packed: 16 is 5.6.5 in a UINT16 per pixel, 24 stays three bytes per pixel */
-				pDisplay->layout.depth = packed565 ? 16 : 24;
-				pDisplay->size = pDisplay->layout.width * pDisplay->layout.height * (packed565 ? 2 : 3);
+				/* Consumers of cb_OnDisplayUpdated have to read depth to know how the frame is packed: 16 is 5.6.5 in a UINT16 per pixel,
+				   24 three bytes per pixel (r,g,b), 32 four (b,g,r,a) */
+				pDisplay->layout.depth = packed565 ? 16 : bgra ? 32 : 24;
+				pDisplay->size = pDisplay->layout.width * pDisplay->layout.height * (packed565 ? 2 : bgra ? 4 : 3);
 			}
 			else if ((layout->type & CORE_SEGMASK) == CORE_DMD) {
 				pDisplay->layout.width = layout->length;
@@ -1208,6 +1333,9 @@ extern "C" void OnStateChange(const int state)
 			}
 			pDisplay->pData = malloc(pDisplay->size);
 			memset(pDisplay->pData, 0, pDisplay->size);
+			if (((layout->type & CORE_SEGMASK) == CORE_VIDEO) && (pDisplay->layout.depth == 32)) /* opaque black: the updates only write b,g,r */
+				for (int i = 0; i < pDisplay->size / 4; i++)
+					((UINT32*)pDisplay->pData)[i] = 0xFF000000u;
 
 			_displays[layout->index] = pDisplay;
 
@@ -1856,6 +1984,8 @@ PINMAMEAPI void PinmameStop()
 	for (PinmameDisplay* pDisplay : _displays) {
 		if (pDisplay && pDisplay->pData)
 			free(pDisplay->pData);
+		if (pDisplay && pDisplay->xrgb)
+			free(pDisplay->xrgb);
 
 		delete pDisplay;
 	}
@@ -3390,7 +3520,7 @@ static void SetupMsgApiVideoDisplays()
       {
       case CORE_IMPORT: assert(parent_layout == NULL); parent_layout = layout + 1; layout = layout->importedLayout - 1; break;
       case CORE_DMD: // DMD displays and LED matrices (for example RBION,... search for CORE_NODISP to list them)
-      case CORE_VIDEO: // Video display for games like Baby PacMan, frames are stored as RGB8
+      case CORE_VIDEO: // Video displays (Baby Pac-Man, Pinball 2000, Stern SPIKE 1's colour displays,...), see IsBGRADisplay
          if (msgLocals.nDisplays >= (int)(sizeof(msgLocals.displays) / sizeof(msgLocals.displays[0])))
          {
             libpinmame_log_error("SetupMsgApi: too many display layouts, ignoring extra display");
@@ -3425,6 +3555,7 @@ static void SetupMsgApiVideoDisplays()
          def.srcId.callContext = const_cast<core_tLCDLayout*>(def.layout);
          def.srcId.frameFormat = ((layout->type & CORE_SEGMASK) != CORE_VIDEO) ? CTLPI_DISPLAY_FORMAT_LUM32F
             : IsPacked565Display(layout->type) ? CTLPI_DISPLAY_FORMAT_SRGB565
+            : IsBGRADisplay(layout->type) ? CTLPI_DISPLAY_FORMAT_SBGRA8888
             : CTLPI_DISPLAY_FORMAT_SRGB888;
          def.srcId.GetRenderFrame = &GetDisplayFrame;
          if ((layout->type & CORE_SEGMASK) != CORE_VIDEO)

@@ -1827,8 +1827,13 @@ static void core_seg_render_dmd() {
 // Video display handler
 //
 
+static int core_videoUnchanged; // core_video_unchanged() by the renderer that ran last, cleared before each
+void core_video_unchanged(void) { core_videoUnchanged = 1; }
+int core_video_is_unchanged(void) { return core_videoUnchanged; }
+
 void core_display_video_update(struct mame_bitmap* bitmap, const struct rectangle* cliprect, const struct core_dispLayout* layout) {
    // Per driver renderer which directly renders to the provided bitmap
+   core_videoUnchanged = 0;
    ((ptPinMAMEvidUpdate)(layout->videoRenderer))(bitmap, cliprect, layout);
 
    #ifdef LIBPINMAME
