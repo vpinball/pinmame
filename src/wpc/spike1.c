@@ -46,6 +46,7 @@
 
 #include "driver.h"
 #include "core.h"
+#include "core_rgb.h"
 #include "cpuintrf.h"
 #include "usrintrf.h"
 #include "spike1.h"
@@ -494,23 +495,58 @@ static int spike1_getSol(int solNo)
   return locals.coilLevel[locals.coilOf[solNo]];
 }
 
+/* The colour displays' latest pictures as the subsystem gives them (RGB565), fetched by each display's renderer
+   once per frame. The renderer draws them into PinMAME's screen through the RGB555 pens; the frame functions
+   (ptPinMAMEvideoFrame) hand them to hosts in 32-bit colour, with the 565 precision intact. A renderer that
+   fetched the same picture as before tells the core so (core_video_unchanged), and hosts skip it */
+static struct {
+  UINT16 insert[SPIKE1_INSERT_WIDTH * SPIKE1_INSERT_HEIGHT];
+  UINT16 lcd[SPIKE1_LCD_WIDTH * SPIKE1_LCD_HEIGHT];
+  UINT16 rgb[SPIKE1_RGB_WIDTH * SPIKE1_RGB_HEIGHT];
+  UINT16 fetched[SPIKE1_LCD_WIDTH * SPIKE1_LCD_HEIGHT]; /* the picture just fetched, the largest display's size */
+  unsigned insertBacklight;
+  int insertShown, lcdShown, rgbShown;
+  int insertValid, lcdValid, rgbValid; /* 0 until the renderer's first call after the machine starts */
+} spike1_pic;
+
+/* Takes the picture just fetched into spike1_pic.fetched (when shown) into pic, and tells the core when the display
+   shows the same as after the previous call: same picture, same shown state and sameLevel (the insert's backlight) */
+static void spike1_take(UINT16 *pic, const size_t n, const int shown, int *picShown, int *valid, const int sameLevel)
+{
+  const int same = *valid && sameLevel && shown == *picShown && (!shown || !memcmp(pic, spike1_pic.fetched, n * sizeof(UINT16)));
+  if (shown && !same) memcpy(pic, spike1_pic.fetched, n * sizeof(UINT16));
+  *picShown = shown;
+  *valid = 1;
+  if (same) core_video_unchanged();
+}
+
+static int spike1_frame(UINT32 *xrgb, const UINT16 *rgb565, const int n, const int shown, const unsigned level)
+{
+  if (!shown) { memset(xrgb, 0, n * sizeof(UINT32)); return 0; }
+  core_rgb565_to_xrgb(xrgb, rgb565, n, level);
+  return 1;
+}
+
 /*-------------------------------------------------
 /  the LCD insert, drawn below the DMD
 /-------------------------------------------------*/
 static PINMAME_VIDEO_UPDATE(spike1_insert_video)
 {
-  static UINT16 rgb[SPIKE1_INSERT_WIDTH * SPIKE1_INSERT_HEIGHT];
-  unsigned backlight = 0;
-  const int shown = spike1_pinmame_insert(rgb, &backlight);
+  const UINT16 * const rgb = spike1_pic.insert;
   int x, y;
   (void)cliprect;
+  unsigned backlight = 0;
+  const int shown = spike1_pinmame_insert(spike1_pic.fetched, &backlight);
+  spike1_take(spike1_pic.insert, SPIKE1_INSERT_WIDTH * SPIKE1_INSERT_HEIGHT, shown, &spike1_pic.insertShown, &spike1_pic.insertValid,
+    !shown || backlight == spike1_pic.insertBacklight);
+  spike1_pic.insertBacklight = backlight;
   for (y = 0; y < SPIKE1_INSERT_HEIGHT && layout->top + y < bitmap->height; y++) {
     UINT16 * const line = (UINT16 *)bitmap->line[layout->top + y] + layout->left;
     for (x = 0; x < SPIKE1_INSERT_WIDTH && layout->left + x < bitmap->width; x++) {
       UINT32 c = 0;
-      if (shown) { /* RGB565 to RGB555, dimmed with the backlight */
-        const UINT32 p = rgb[y * SPIKE1_INSERT_WIDTH + x];
-        const UINT32 r = ((p >> 11) & 0x1f) * backlight / 255, g = ((p >> 6) & 0x1f) * backlight / 255, b = (p & 0x1f) * backlight / 255;
+      if (spike1_pic.insertShown) { /* RGB565 to RGB555, dimmed with the backlight */
+        const UINT32 p = rgb[y * SPIKE1_INSERT_WIDTH + x], level = spike1_pic.insertBacklight;
+        const UINT32 r = ((p >> 11) & 0x1f) * level / 255, g = ((p >> 6) & 0x1f) * level / 255, b = (p & 0x1f) * level / 255;
         c = (r << 10) | (g << 5) | b;
       }
       line[x] = (UINT16)Machine->pens[SPIKE1_PEN0 + c];
@@ -518,20 +554,26 @@ static PINMAME_VIDEO_UPDATE(spike1_insert_video)
   }
 }
 
+static int spike1_insert_frame(const core_tLCDLayout *layout, UINT32 *xrgb)
+{
+  (void)layout;
+  return spike1_frame(xrgb, spike1_pic.insert, SPIKE1_INSERT_WIDTH * SPIKE1_INSERT_HEIGHT, spike1_pic.insertShown, spike1_pic.insertBacklight);
+}
+
 /*-------------------------------------------------
 /  the CPU board's LCD (WWE's playfield screen), drawn below the DMD
 /-------------------------------------------------*/
 static PINMAME_VIDEO_UPDATE(spike1_lcd_video)
 {
-  static UINT16 rgb[SPIKE1_LCD_WIDTH * SPIKE1_LCD_HEIGHT];
-  const int shown = spike1_pinmame_lcd(rgb);
+  const UINT16 * const rgb = spike1_pic.lcd;
   int x, y;
   (void)cliprect;
+  spike1_take(spike1_pic.lcd, SPIKE1_LCD_WIDTH * SPIKE1_LCD_HEIGHT, spike1_pinmame_lcd(spike1_pic.fetched), &spike1_pic.lcdShown, &spike1_pic.lcdValid, 1);
   for (y = 0; y < SPIKE1_LCD_HEIGHT && layout->top + y < bitmap->height; y++) {
     UINT16 * const line = (UINT16 *)bitmap->line[layout->top + y] + layout->left;
     for (x = 0; x < SPIKE1_LCD_WIDTH && layout->left + x < bitmap->width; x++) {
       UINT32 c = 0;
-      if (shown) { /* RGB565 to RGB555 */
+      if (spike1_pic.lcdShown) { /* RGB565 to RGB555 */
         const UINT32 p = rgb[y * SPIKE1_LCD_WIDTH + x];
         c = ((p >> 1) & 0x7fe0) | (p & 0x1f);
       }
@@ -540,22 +582,34 @@ static PINMAME_VIDEO_UPDATE(spike1_lcd_video)
   }
 }
 
+static int spike1_lcd_frame(const core_tLCDLayout *layout, UINT32 *xrgb)
+{
+  (void)layout;
+  return spike1_frame(xrgb, spike1_pic.lcd, SPIKE1_LCD_WIDTH * SPIKE1_LCD_HEIGHT, spike1_pic.lcdShown, 255);
+}
+
 /*-------------------------------------------------
 /  the RGB LED matrix (Spider-Man's display, in the DMD's place)
 /-------------------------------------------------*/
 static PINMAME_VIDEO_UPDATE(spike1_rgb_video)
 {
-  static UINT16 rgb[SPIKE1_RGB_WIDTH * SPIKE1_RGB_HEIGHT];
-  const unsigned frames = spike1_pinmame_rgb(rgb);
+  const UINT16 * const rgb = spike1_pic.rgb;
   int x, y;
   (void)cliprect;
+  spike1_take(spike1_pic.rgb, SPIKE1_RGB_WIDTH * SPIKE1_RGB_HEIGHT, spike1_pinmame_rgb(spike1_pic.fetched) != 0, &spike1_pic.rgbShown, &spike1_pic.rgbValid, 1);
   for (y = 0; y < SPIKE1_RGB_HEIGHT && layout->top + y < bitmap->height; y++) {
     UINT16 * const line = (UINT16 *)bitmap->line[layout->top + y] + layout->left;
     for (x = 0; x < SPIKE1_RGB_WIDTH && layout->left + x < bitmap->width; x++) {
-      const UINT32 p = frames ? rgb[y * SPIKE1_RGB_WIDTH + x] : 0;
+      const UINT32 p = spike1_pic.rgbShown ? rgb[y * SPIKE1_RGB_WIDTH + x] : 0;
       line[x] = (UINT16)Machine->pens[SPIKE1_PEN0 + (((p >> 1) & 0x7fe0) | (p & 0x1f))]; /* RGB565 to RGB555 */
     }
   }
+}
+
+static int spike1_rgb_frame(const core_tLCDLayout *layout, UINT32 *xrgb)
+{
+  (void)layout;
+  return spike1_frame(xrgb, spike1_pic.rgb, SPIKE1_RGB_WIDTH * SPIKE1_RGB_HEIGHT, spike1_pic.rgbShown, 255);
 }
 
 /* The key the encrypted LCD clips (WWE's .spv files) are RC4-encrypted with, which each board's
@@ -624,20 +678,20 @@ static core_tLCDLayout spike1_dmd[] = {
 /* The insert starts 68 pixels down: below the DMD at its double size (64) as well as at its single */
 static core_tLCDLayout spike1_dmd_insert[] = {
   {0, 0, SPIKE1_DMD_HEIGHT, SPIKE1_DMD_WIDTH, CORE_DMD, NULL, NULL},
-  {68, 0, SPIKE1_INSERT_HEIGHT, SPIKE1_INSERT_WIDTH, CORE_VIDEO, (genf *)spike1_insert_video, NULL},
+  {68, 0, SPIKE1_INSERT_HEIGHT, SPIKE1_INSERT_WIDTH, CORE_VIDEO, (genf *)spike1_insert_video, NULL, (genf *)spike1_insert_frame},
   {0}
 };
 
 /* The CPU board's LCD in the same place */
 static core_tLCDLayout spike1_dmd_lcd[] = {
   {0, 0, SPIKE1_DMD_HEIGHT, SPIKE1_DMD_WIDTH, CORE_DMD, NULL, NULL},
-  {68, 0, SPIKE1_LCD_HEIGHT, SPIKE1_LCD_WIDTH, CORE_VIDEO, (genf *)spike1_lcd_video, NULL},
+  {68, 0, SPIKE1_LCD_HEIGHT, SPIKE1_LCD_WIDTH, CORE_VIDEO, (genf *)spike1_lcd_video, NULL, (genf *)spike1_lcd_frame},
   {0}
 };
 
 /* The RGB matrix alone, a title's only display */
 static core_tLCDLayout spike1_rgb[] = {
-  {0, 0, SPIKE1_RGB_HEIGHT, SPIKE1_RGB_WIDTH, CORE_VIDEO, (genf *)spike1_rgb_video, NULL},
+  {0, 0, SPIKE1_RGB_HEIGHT, SPIKE1_RGB_WIDTH, CORE_VIDEO, (genf *)spike1_rgb_video, NULL, (genf *)spike1_rgb_frame},
   {0}
 };
 
@@ -794,6 +848,7 @@ static MACHINE_INIT(spike1)
   int c;
 
   memset(&locals, 0, sizeof(locals));
+  memset(&spike1_pic, 0, sizeof(spike1_pic));
   memset(&fifo, 0, sizeof(fifo));
 #if SPIKE1_DEBUG
   memset(&diag, 0, sizeof(diag));
