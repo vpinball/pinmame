@@ -1636,7 +1636,7 @@ S11_ROMEND
 CORE_CLONEDEF(radcl,l1c,l1, "Radical! (L-1C Competition MOD)", 2018, "Bally", s11c_one,0)
 
 /*--------------------
-/ GNARLYBOT (Radical! P-3 unofficial MOD: display text changes only)
+/ GNARLYBOT (Radical! P-3 MOD: display text changes only)
 /--------------------*/
 ROM_START(gnarlybot)
   NORMALREGION(0x10000, S11_CPUREGION)
@@ -1648,7 +1648,7 @@ S11CS_SOUNDROM008(      "rad_u4.p3",  CRC(d31b7744) SHA1(7ebcc1503fc322909d32c7c
 S11_ROMEND
 #define init_gnarlybot init_radcl
 #define input_ports_gnarlybot input_ports_radcl
-CORE_CLONEDEFNV(gnarlybot,radcl_l1, "GNARLYBOT (Radical! unofficial MOD)", 2026, "Bally/JamFactory", s11c_one,0)
+CORE_CLONEDEFNV(gnarlybot,radcl_l1, "GNARLYBOT (Radical! P-3 MOD)", 2026, "Bally/JamFactory", s11c_one,0)
 
 /*-----------------------
 / Star Trax 9/90
