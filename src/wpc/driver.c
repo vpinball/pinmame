@@ -2970,6 +2970,7 @@ DRIVER(radcl,p3)        //S11-1904: 06/90 B Radical! (P-3)
 DRIVER(radcl,l1)        //          06/90 B Radical! (L-1)
 DRIVER(radcl,g1)        //          06/90 B Radical! (LG-1)
 DRIVER(radcl,l1c)       //          11/18 B Radical! (L-1C Competition MOD)
+DRIVERNV(gnarlybot)     //          12/26   GNARLYBOT (Radical! unofficial MOD)
 //DRIVER(radcl,l3)      //          11/20 B Radical! (L-3) //Rev. 3.0, also done by Soren, but official now
 DRIVER(strax,p7)        //S11-???:  09/90 W Star Trax (Domestic Prototype)
 DRIVER(dd,p6)           //S11-2016: 08/90 B Dr. Dude (PA-6 Prototype)

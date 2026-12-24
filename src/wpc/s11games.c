@@ -1635,6 +1635,21 @@ S11CS_SOUNDROM008(       "rad_u4.l1",  CRC(5aafc09c) SHA1(27984bbc91dc7593e6a5b4
 S11_ROMEND
 CORE_CLONEDEF(radcl,l1c,l1, "Radical! (L-1C Competition MOD)", 2018, "Bally", s11c_one,0)
 
+/*--------------------
+/ GNARLYBOT (Radical! P-3 MOD: display text changes only)
+/--------------------*/
+ROM_START(gnarlybot)
+  NORMALREGION(0x10000, S11_CPUREGION)
+    ROM_LOAD("rad_u26.p1",        0x4000, 0x4000, CRC(7d736ae9) SHA1(4ea6945fa5cfbd33fcdf780814b0bf5cb3faa388))
+    ROM_LOAD("gnarlybot_u27.rom", 0x8000, 0x8000, CRC(a3d893dd) SHA1(fec372bf8ad029b98f07b906f6e1c07e7a0cfcdf))
+S11CS_SOUNDROM008(      "rad_u4.p3",  CRC(d31b7744) SHA1(7ebcc1503fc322909d32c7c8bda8c0b6505919b3),
+                        "rad_u19.l1", CRC(7c005e1f) SHA1(bdeea7517f2adf72b4b642bffb25ba5b98453127),
+                        "rad_u20.p3", CRC(82f8369c) SHA1(0691a80672fc11d46359f710bd211de7a59de346))
+S11_ROMEND
+#define init_gnarlybot init_radcl
+#define input_ports_gnarlybot input_ports_radcl
+CORE_CLONEDEFNV(gnarlybot,radcl_l1, "GNARLYBOT (Radical! P-3 MOD)", 2026, "Bally/JamFactory", s11c_one,0)
+
 /*-----------------------
 / Star Trax 9/90
 /-----------------------*/
