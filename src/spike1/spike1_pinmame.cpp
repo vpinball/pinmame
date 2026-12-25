@@ -338,6 +338,13 @@ unsigned spike1_pinmame_audio(short *dst, unsigned frames)
 	return d && dst ? unsigned(d->audio_take(dst, frames)) : 0;
 }
 
+unsigned spike1_pinmame_sound_calls(unsigned short *ids, unsigned capacity)
+{
+	if (!g_machine || !g_machine->os || !ids) return 0;
+	static_assert(sizeof(unsigned short) == sizeof(uint16_t), "a call id is 16 bits");
+	return unsigned(g_machine->os->take_sound_calls(reinterpret_cast<uint16_t *>(ids), capacity));
+}
+
 } // extern "C"
 
 static_assert(SPIKE1_LED_MOTOR == spike1_devices::LED_KIND_MOTOR, "the LED class bits differ");

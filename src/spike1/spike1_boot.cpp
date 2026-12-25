@@ -159,7 +159,7 @@ int main(int argc, char **argv)
 	std::vector<limit_motor> limit_motors;
 	struct encoder_motor { int node, motor, low, high; unsigned counts_per_s; };
 	std::vector<encoder_motor> encoder_motors;
-	bool list_switches = false, show_outputs = false;
+	bool list_switches = false, show_outputs = false, show_sound_calls = false;
 	std::string node_dump, wav_path;
 	for (int i = 1; i < argc; i++) {
 		const std::string arg = argv[i];
@@ -199,6 +199,7 @@ int main(int argc, char **argv)
 		else if (arg == "--reads") reads_path = next(); // the time and board of every switch read (GetInputState), to a file
 		else if (arg == "--led") watch_leds.push_back(next());
 		else if (arg == "--wav") wav_path = next(); // the sound, as a WAV file
+		else if (arg == "--sound-calls") show_sound_calls = true; // each sound call the game takes, as AltSound gets it
 		else if (arg == "--switch") {
 			const std::string v = next();
 			const size_t a = v.find(':'), b = v.rfind(':');
@@ -408,6 +409,11 @@ int main(int argc, char **argv)
 			const int level = linux_os.devices().led_level(l.node, l.position, linux_os.now_ns());
 			if (level != led_was[k]) std::printf("[%10.6f] led %u %s %d\n", now_s, l.number, l.name.c_str(), level);
 			led_was[k] = level;
+		}
+		if (show_sound_calls) {
+			uint16_t calls[32];
+			while (const size_t n = linux_os.take_sound_calls(calls, 32))
+				for (size_t k = 0; k < n; k++) std::printf("[%10.6f] sound call 0x%04x\n", now_s, calls[k]);
 		}
 		if (wav) {
 			wav_rate = linux_os.devices().audio_rate();
