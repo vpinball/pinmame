@@ -4,6 +4,7 @@
 #include "core.h"
 #include "cpu/i8085/i8085.h"
 #include "machine/i8155.h"
+#include "snd_cmd.h"
 
 static struct {
   int swCol;
@@ -104,9 +105,75 @@ static void install_sod_cb(int dummy) {
   i8085_set_SOD_callback(sod_cb);
 }
 
+/* No sound board and no sound command: the 8085 writes the AY-8910 itself. The game starts a sound
+   script by calling a routine with its number in C, which stores it in RAM for the interrupt and marks
+   it to be played ("CALL stop; LD A,C; LD (num),A; LD A,FF; LD (playing),A; RET"); the interrupt plays
+   the script from a table indexed by that number. Two more sounds are a falling and a rising tone of
+   their own, started by loading their counter ("LD HL,start; LD (counter),HL", then the tone registers
+   written from HL), which the interrupt then counts down or up. The script number stored by the first
+   routine is the sound command, the two tones are logged as 0xF0 and 0xF1 (in program order).
+   The routines are found in the program by their shape. */
+#define REGAMA_MAX_TONES 2
+static struct {
+  int numPc, numAddr;                                       // the store of the script number
+  int numTones, tonePc[REGAMA_MAX_TONES], toneAddr[REGAMA_MAX_TONES]; // the stores of the tone counters
+  int lo, hi;
+} regamacmd;
+
+static WRITE_HANDLER(regama_cmd_w) {
+  // the 8085 core keeps no previous PC: STA and SHLD write with the PC past their 3 bytes
+  const int addr = regamacmd.lo + offset, pc = activecpu_get_pc() - 3;
+  int i;
+  memory_region(REGION_CPU1)[addr] = data;
+  if (pc == regamacmd.numPc && addr == regamacmd.numAddr)
+    snd_cmd_log(0, data);
+  for (i = 0; i < regamacmd.numTones; i++)
+    if (pc == regamacmd.tonePc[i] && addr == regamacmd.toneAddr[i] + 1) // the high byte, written last
+      snd_cmd_log(0, 0xf0 + i);
+}
+
+static void regama_findSounds(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a, i;
+  memset(&regamacmd, 0, sizeof(regamacmd));
+  for (a = 0; a < 0x8000 - 16; a++) {
+    const UINT8 *c = rom + a;
+    // CALL; LD A,C; STA num; MVI A,FF; STA playing; RET
+    if (c[0] == 0xcd && c[3] == 0x79 && c[4] == 0x32 && c[6] == 0x80 && c[7] == 0x3e && c[8] == 0xff && c[9] == 0x32 &&
+        c[11] == 0x80 && c[12] == 0xc9) {
+      if (regamacmd.numPc) { // not a single one, don't guess
+        memset(&regamacmd, 0, sizeof(regamacmd));
+        return;
+      }
+      regamacmd.numPc = a + 4;
+      regamacmd.numAddr = c[5] | (c[6] << 8);
+    }
+    // LXI H,start; SHLD counter; then (directly or through a JMP) MOV B,H; MOV H,L; MVI L,0; SHLD AY
+    else if (c[0] == 0x21 && c[3] == 0x22 && c[5] == 0x80 && regamacmd.numTones < REGAMA_MAX_TONES) {
+      const UINT8 *t = c + 6;
+      if (t[0] == 0xc3)
+        t = rom + (t[1] | (t[2] << 8));
+      if (t < rom + 0x8000 - 7 && t[0] == 0x44 && t[1] == 0x65 && t[2] == 0x2e && t[3] == 0x00 && t[4] == 0x22 &&
+          t[5] == 0x01 && t[6] == 0x90) {
+        regamacmd.tonePc[regamacmd.numTones] = a + 3;
+        regamacmd.toneAddr[regamacmd.numTones++] = c[4] | (c[5] << 8);
+      }
+    }
+  }
+  if (!regamacmd.numPc)
+    return;
+  regamacmd.lo = regamacmd.hi = regamacmd.numAddr;
+  for (i = 0; i < regamacmd.numTones; i++) {
+    if (regamacmd.toneAddr[i] < regamacmd.lo) regamacmd.lo = regamacmd.toneAddr[i];
+    if (regamacmd.toneAddr[i] + 1 > regamacmd.hi) regamacmd.hi = regamacmd.toneAddr[i] + 1;
+  }
+  install_mem_write_handler(0, regamacmd.lo, regamacmd.hi, regama_cmd_w);
+}
+
 static MACHINE_INIT(regama) {
   memset(&locals, 0, sizeof(locals));
   i8155_init(&i8155_intf);
+  regama_findSounds();
 }
 
 static MACHINE_RESET(regama) {
