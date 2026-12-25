@@ -11,6 +11,7 @@
 #include "cpu/scamp/scamp.h"
 #include "core.h"
 #include "sim.h"
+#include "snd_cmd.h"
 
 #define ZACPROTO_SND_CLOCK 2000000. /* 4MHz XTAL / 2 */
 #define ZACPROTO_SND_RATE (4*48000) /* the mixer then resamples it (band-limited) to the output rate */
@@ -56,8 +57,104 @@ static INTERRUPT_GEN(vblank) {
   core_updateSw(core_getSol(17));
 }
 
+/* There is no sound command: the program sets the two sound latches itself, from a small sequencer
+   that steps through a script of notes. The sequencer keeps the script pointer in RAM and swaps it
+   with one of its pointer registers when it starts (Strike and Ski Jump: "LD ptr+1; ANDI #$1F;
+   XPAH P2; ST ptr+1; LD ptr; XPAL P2; ST ptr", so the high byte is the one to read first, Space City: "LD 0(P2); XPAL P3; ST 0(P2); LD 1(P2);
+   XPAH P3; ST 1(P2)" for each of its two channels) and back when it is done, so the pointer it
+   leaves is the one it will take next time. The game starts a sound by storing the address of a
+   script there, so a pointer that the sequencer did not leave itself is the start of a sound: its
+   address is the sound command. The sequencer is found in the program by its code. The SC/MP core
+   has no previous PC: its PC is on the last byte of the instruction that accesses the memory. */
+#define ZAC_MAX_PTRS 4
+static struct {
+  int readPc, readHi, loStorePc, hiStorePc; // the sequencer's first read of the pointer (its low or high byte), its stores
+  int num, addr[ZAC_MAX_PTRS], last[ZAC_MAX_PTRS];
+} zaccmd;
+
+static int *zac_last(int addr) {
+  int i;
+  for (i = 0; i < zaccmd.num; i++)
+    if (zaccmd.addr[i] == addr)
+      return &zaccmd.last[i];
+  if (zaccmd.num == ZAC_MAX_PTRS)
+    return NULL;
+  zaccmd.addr[zaccmd.num] = addr;
+  zaccmd.last[zaccmd.num] = -1;
+  return &zaccmd.last[zaccmd.num++];
+}
+
+static READ_HANDLER(zac_ram_r) {
+  const UINT8 *ram = memory_region(REGION_CPU1) + 0x0d00;
+  if (activecpu_get_pc() == zaccmd.readPc && (zaccmd.readHi ? offset > 0 : offset < 0xff)) {
+    const int lo = zaccmd.readHi ? offset - 1 : offset;
+    const int ptr = (ram[lo + 1] << 8) | ram[lo];
+    int *last = zac_last(0x0d00 + lo);
+    if (last && *last != ptr) {
+      snd_cmd_log(0, ptr);
+      *last = ptr;
+    }
+  }
+  return ram[offset];
+}
+
+static WRITE_HANDLER(zac_ram_w) {
+  UINT8 *ram = memory_region(REGION_CPU1) + 0x0d00;
+  const int pc = activecpu_get_pc();
+  int *last;
+  ram[offset] = data;
+  if (pc == zaccmd.loStorePc && offset < 0xff && (last = zac_last(0x0d00 + offset)))
+    *last = (ram[offset + 1] << 8) | data;
+  else if (pc == zaccmd.hiStorePc && offset > 0 && (last = zac_last(0x0d00 + offset - 1)))
+    *last = (data << 8) | ram[offset - 1];
+}
+
+static int zac_find(const UINT8 *rom, const UINT8 *pat, int len, int from, int to) {
+  int a, i;
+  for (a = from; a < to - len; a++) {
+    for (i = 0; i < len && (pat[i] == 0xff || rom[a + i] == pat[i]); i++);
+    if (i == len)
+      return a;
+  }
+  return -1;
+}
+
+static void zac_findSequencer(void) {
+  /* 0xff = any byte */
+  static const UINT8 entry1[] = { 0xc1,0xff,0x9f,0x00,0xc1,0xff,0xc9,0xff,0xc1,0xff,0xd4,0x1f,0x36,0xc9,0xff,0xc1,0xff,0x32,0xc9,0xff };
+  static const UINT8 swap2[] = { 0xc2,0x00,0x33,0xca,0x00,0xc2,0x01,0x37,0xca,0x01 };
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a, b;
+  memset(&zaccmd, 0, sizeof(zaccmd));
+  a = zac_find(rom, entry1, sizeof(entry1), 0, 0x0c00);
+  if (a >= 0 && rom[a+9] == rom[a+14] && rom[a+16] == rom[a+19] && rom[a+16] + 1 == rom[a+9]) {
+    /* and on exit: LD ptr+1; XPAH P2; ST ptr+1; LD ptr; XPAL P2; ST ptr */
+    for (b = a + sizeof(entry1); b < a + 0x80; b++)
+      if (rom[b] == 0xc1 && rom[b+1] == rom[a+9] && rom[b+2] == 0x36 && rom[b+3] == 0xc9 && rom[b+4] == rom[a+9] &&
+          rom[b+5] == 0xc1 && rom[b+6] == rom[a+16] && rom[b+7] == 0x32 && rom[b+8] == 0xc9 && rom[b+9] == rom[a+16])
+        break;
+    if (b == a + 0x80)
+      return;
+    zaccmd.readPc = a + 9;
+    zaccmd.readHi = 1;
+    zaccmd.hiStorePc = b + 4;
+    zaccmd.loStorePc = b + 9;
+  } else {
+    a = zac_find(rom, swap2, sizeof(swap2), 0, 0x1800);
+    b = a < 0 ? -1 : zac_find(rom, swap2, sizeof(swap2), a + 1, a + 0x80);
+    if (b < 0)
+      return;
+    zaccmd.readPc = a + 1;
+    zaccmd.loStorePc = b + 4;
+    zaccmd.hiStorePc = b + 9;
+  }
+  install_mem_read_handler(0, 0x0d00, 0x0dff, zac_ram_r);
+  install_mem_write_handler(0, 0x0d00, 0x0dff, zac_ram_w);
+}
+
 static MACHINE_INIT(zacProto) {
   memset(&locals, 0, sizeof(locals));
+  zac_findSequencer();
 }
 
 static MACHINE_STOP(zacProto) {
