@@ -5,6 +5,7 @@
 #include "driver.h"
 #include "core.h"
 #include "cpu/i8039/i8039.h"
+#include "snd_cmd.h"
 
 //#define VERBOSE_OUTPUT
 
@@ -70,8 +71,21 @@ static READ_HANDLER(p2_r) {
   return locals.p2;
 }
 
+/* No sound board: the game rings three chimes with solenoids 10 to 12 (they play the startup tune,
+   one after the other, when the game is switched on). Each strike is logged as a sound command,
+   the solenoid number. */
+#define MIRCO_CHIMES 0x0e00
+static void mirco_logChimes(UINT32 old) {
+  UINT32 rise = locals.solenoids & ~old & MIRCO_CHIMES;
+  int i;
+  for (i = 0; rise; i++, rise >>= 1)
+    if (rise & 1)
+      snd_cmd_log(0, i + 1);
+}
+
 static WRITE_HANDLER(port_w) {
   int col;
+  UINT32 old = locals.solenoids;
   UINT8 *ram = memory_region(REGION_CPU1) + 0x1000;
   logerror("%03x: W%x %02x: %02x\n", activecpu_get_previouspc(), locals.p2 >> 4, offset, data);
   switch (locals.p2 >> 4) {
@@ -97,6 +111,7 @@ static WRITE_HANDLER(port_w) {
         if (data) { // sometimes data is flaky, so allow fast overwrites and also keep previous data
           coreGlobals.solenoids = locals.solenoids;
         }
+        mirco_logChimes(old);
       }
       break;
     case 3:
