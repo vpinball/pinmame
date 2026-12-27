@@ -432,8 +432,12 @@ model takes it for a program with `node_query_t()` and `nodemap_init()` (`elg_*`
   read-only from the set on disk - an entry the set's zip stores uncompressed, or a file in a set
   folder (`roms/<set>/`) - and keeps it until the machine shuts down, so the host pages the 0.1 to
   2.9 GB in as the game reads it (WWE: about 175 MB of working set instead of 2.9 GB, and it
-  starts about 10 s sooner). An ELG title's set is the program the machine runs (its
-  `/usr/local/games/game` link's target: Transformers' `gamer`, which `SPIKE1_INIT_ALNUM` names)
+  starts about 10 s sooner). While the game starts, a thread reads the files ahead into the host's
+  file cache (`read_ahead`, `spike1_pinmame.cpp`): a page the game first needed in play stopped the
+  emulation until the disk answered, 0.34-0.39 s on a hard disk that had parked its heads, and a
+  flipper button released meanwhile was seen only after it. An ELG title's set is the program the
+  machine runs (its `/usr/local/games/game` link's target: Transformers' `gamer`, which
+  `SPIKE1_INIT_ALNUM` names)
   and the WAV files of the folder's `sounds` directory, which the subsystem puts back there; the
   folder's other program (Transformers' older `game`, Avengers' copy `game0`) is not in the set.
   Avengers' 366 files are the most a set has: the loader keeps up to 512 mapped files
