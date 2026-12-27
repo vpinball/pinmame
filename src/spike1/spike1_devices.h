@@ -438,6 +438,7 @@ private:
 
 	// Sound
 	uint32_t m_audio_rate = 44100;
+	double m_amp_gain_db = 0;        // the main speakers' gain, set at start
 	uint64_t m_audio_until_ns = 0;   // when the DAC will have played what the game has written
 	std::deque<int16_t> m_audio;
 	int32_t audio_write(uint32_t buf, uint32_t len, uint64_t now_ns, uint64_t &wait_ns);

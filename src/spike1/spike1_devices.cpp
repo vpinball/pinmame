@@ -69,6 +69,13 @@ constexpr uint32_t AUDIO_BUFFER_FRAMES = 2940 / 4;
 // by its wipers 0 and 1 (0 to 0x80, full scale). The game's sys_sound_set_main_hdw_volume_pdi()
 // maps its volume 0-63 through a table to wiper values 0-127 and writes both wipers
 constexpr uint16_t AUDIO_VOLUME_POT = 0x28, POT_FULL_SCALE = 0x80;
+// Behind the potentiometer the amplifier raises the level by a gain the game sets once, with ioctl
+// 0x3f00 [output, 0, 0, dB] (output 0 the main speakers, 1 the cabinet's, 2 the headphones; 20, 26,
+// 32 or 36 dB). It belongs to the volume: WWE has 20 dB and a factory volume of 40 (-7.7 dB), Game of
+// Thrones and Ghostbusters 26 dB with 20 (-16.6 dB) and 16 (-19.2 dB). The host's full scale stands
+// for the amplifier's rated output, 20 W into 4 ohms (Ghostbusters' manual), 12.6 V peak: 12 dB above
+// a DAC's usual 2.1 V rms - the board's DAC is not known. Louder is cut off there
+constexpr double AMP_GAIN_AT_POWER_UP_DB = 20.0, AMP_RATED_OUTPUT_DB = 12.0;
 
 // The panel takes a four-bitplane frame per PWM pattern: 1+2+4+8 x 1.05 ms = 15.75 ms
 // (PinMAME's docs/dmd.md, Stern SPIKE 1)
@@ -197,6 +204,7 @@ void spike1_devices::start(const config &cfg)
 			std::to_string(width) + 'x' + std::to_string(height) + (m_insert_frames ? "" : " (not a layout the model shows)"));
 	}
 	m_audio_rate = 44100;
+	m_amp_gain_db = AMP_GAIN_AT_POWER_UP_DB;
 	m_audio_until_ns = 0;
 	m_audio.clear();
 	m_eeproms.clear();
@@ -366,8 +374,13 @@ int32_t spike1_devices::ioctl(handle &h, uint32_t req, uint32_t arg, uint64_t no
 		const uint32_t code = uint32_t(std::find(std::begin(AUDIO_RATES), std::end(AUDIO_RATES), m_audio_rate) - std::begin(AUDIO_RATES));
 		return guest_write(arg, &code, 4) ? 0 : -E_FAULT;
 	}
-	if (h.type == kind::amp && req == 0x3f00)
-		return 0; // the amplifier's register set-up; the volume comes through the digipots
+	if (h.type == kind::amp && req == 0x3f00) { // an output's gain: [output, 0, 0, dB], u32 each
+		uint32_t setup[4] = {};
+		if (!guest_read(arg, setup, sizeof(setup))) return -E_FAULT;
+		if (setup[0] == 0 && setup[3] <= 36) m_amp_gain_db = double(setup[3]);
+		SPIKE1_DEBUG_ONLY(note = "amp: output " + std::to_string(setup[0]) + " gain " + std::to_string(setup[3]) + " dB";)
+		return 0;
+	}
 	if (h.type == kind::cpu_spi && (req & 0xc000ffff) == 0x40006b00) // SPI_IOC_MESSAGE(n)
 		return cpu_spi_message(req, arg, note);
 	if (h.type == kind::cpu_spi && (req == 0x40046b04 || req == 0x40016b01 || req == 0x40016b03)) // speed, mode, bits per word
@@ -2347,13 +2360,15 @@ int32_t spike1_devices::audio_write(uint32_t buf, uint32_t len, uint64_t now_ns,
 	const uint32_t frames = len / 4;
 	const uint8_t *p = m_mem.host(buf, frames * 4, false);
 	if (frames && !p) return -E_FAULT;
-	int32_t wiper[2] = { POT_FULL_SCALE, POT_FULL_SCALE };
+	double level[2] = { 1.0, 1.0 };
 	for (const auto &pot : m_digipots)
 		if (pot.slave == AUDIO_VOLUME_POT)
-			for (int c = 0; c < 2; c++) wiper[c] = std::min<int32_t>(pot.reg[c], POT_FULL_SCALE);
+			for (int c = 0; c < 2; c++) level[c] = double(std::min(pot.reg[c], POT_FULL_SCALE)) / POT_FULL_SCALE;
+	const double gain = std::pow(10.0, (m_amp_gain_db - AMP_RATED_OUTPUT_DB) / 20.0);
+	for (double &l : level) l *= gain;
 	//m_audio.reserve(m_audio.size() + frames*2);
 	for (uint32_t i = 0; i < frames * 2; i++)
-		m_audio.push_back(int16_t(int32_t(int16_t(p[2 * i] | (p[2 * i + 1] << 8))) * wiper[i & 1] / POT_FULL_SCALE));
+		m_audio.push_back(int16_t(std::clamp(double(int16_t(p[2 * i] | (p[2 * i + 1] << 8))) * level[i & 1], -32768.0, 32767.0)));
 	const size_t limit = size_t(m_audio_rate) * 2;
 	if (m_audio.size() > limit) m_audio.erase(m_audio.begin(), m_audio.begin() + (m_audio.size() - limit));
 	m_audio_until_ns = std::max(m_audio_until_ns, now_ns) + uint64_t(frames) * 1000000000ull / m_audio_rate;
