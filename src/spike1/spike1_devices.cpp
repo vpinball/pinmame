@@ -37,8 +37,8 @@ constexpr uint16_t ADC_THRESHOLD = 999, ADC_VALLEY = 849, ADC_HIGH = 2000;
 static uint16_t adc_sample(uint32_t phase)
 {
 	if (phase >= ADC_LOW_SAMPLES) return ADC_HIGH;
-	const double pi = 3.1415926535897932384626433832795;
-	return uint16_t(ADC_THRESHOLD - std::lround(ADC_VALLEY * std::sin(pi * (phase + 0.5) / ADC_LOW_SAMPLES)));
+	constexpr double pi = 3.1415926535897932384626433832795;
+	return uint16_t(ADC_THRESHOLD - (int)std::lround((float)ADC_VALLEY * std::sinf(((float)phase + 0.5f) * (float)(pi / ADC_LOW_SAMPLES))));
 }
 
 // A board counts time in ticks at the rate its GetVersion reports; the game converts the times
@@ -503,7 +503,7 @@ int32_t spike1_devices::adc_read(uint32_t buf, uint32_t len, uint64_t now_ns, ui
 	if (!p) return -E_FAULT;
 	for (uint32_t i = 0; i < samples; i++) {
 		const uint16_t v = m_power_off ? 0 : adc_sample((m_adc_phase + i) % ADC_CYCLE);
-		p[2 * i] = uint8_t(v);
+		p[2 * i    ] = uint8_t(v);
 		p[2 * i + 1] = uint8_t(v >> 8);
 	}
 	m_adc_phase = (m_adc_phase + samples) % ADC_CYCLE;
@@ -2358,7 +2358,7 @@ int32_t spike1_devices::audio_write(uint32_t buf, uint32_t len, uint64_t now_ns,
 		return WAIT;
 	}
 	const uint32_t frames = len / 4;
-	const uint8_t *p = m_mem.host(buf, frames * 4, false);
+	const uint8_t * const p = m_mem.host(buf, frames * 4, false);
 	if (frames && !p) return -E_FAULT;
 	double level[2] = { 1.0, 1.0 };
 	for (const auto &pot : m_digipots)
