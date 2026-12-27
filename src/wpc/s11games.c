@@ -968,9 +968,9 @@ CORE_CLONEDEF(bk2k,l4c2,l4, "Black Knight 2000 (L-4C Competition MOD Per-player 
 /-----------------------*/
 // tournament MOD exists (allentownpinball)
 static core_tLCDLayout dispPolic[] = {
-  { 0,8,20, 8,CORE_SEG8H },
   { 2,0, 0,16,CORE_SEG16 },
-  { 4,0,20,16,CORE_SEG8},{0}
+  { 4,0,20,16,CORE_SEG8},
+  { 0,8,21, 7,CORE_SEG8H},{0}
 };
 INITGAME(polic,GEN_S11B, dispPolic, 12, FLIP_SWNO(58,57),S11_LOWALPHA|S11_DISPINV,S11_MUXSW2)
 S11_ROMSTART48(polic,l4,"pfrc_u26.l4", CRC(1a1409e9) SHA1(775d35a22483bcf8c4b03841e0aca22b6504a48f),

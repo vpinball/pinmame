@@ -1544,8 +1544,6 @@ core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UI
 		case GEN_S11B2:
 			if (strncasecmp(GameName, "rvrbt", 5) == 0) // Additional displays for Riverboat Gambler
 				layout = CORE_SEGLAYOUT_1x16Alpha_1x16Num_1x7Num_1x4Num;
-			else if (strncasecmp(GameName, "polic", 5) == 0) // Police force has an additional display (jackpot)
-				layout = CORE_SEGLAYOUT_1x7Num_1x16Alpha_1x16Num;
 			else
 				layout = CORE_SEGLAYOUT_2x16Alpha;
 			break;
@@ -1567,8 +1565,6 @@ core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UI
 					layout = CORE_SEGLAYOUT_2x7Alpha_2x7Num_4x1Num;
 					break;
 			}
-			if (strncasecmp(GameName, "polic", 5) == 0)
-				layout = CORE_SEGLAYOUT_1x7Num_1x16Alpha_1x16Num;
 			break;
 
 		// dataeast
