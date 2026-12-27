@@ -351,8 +351,10 @@ code (its symbols are in the program) rather than from any other emulator:
   DAC's pace instead of spinning; `audio_take()` hands the samples to a host. The volume is the
   amplifier's: the MCP4631 at 0x28 divides the left and right outputs by its two wipers, which the
   game sets from its volume (0-63) through a table, so the volume buttons and the volume
-  adjustment work. Ghostbusters' attract mode is silent; coins and the game start play their
-  sounds and music.
+  adjustment work, and then the gain the game gives the amplifier through `/dev/amp` (20 dB in WWE,
+  26 dB in Game of Thrones and Ghostbusters, whose factory volumes are lower to match). Full scale
+  stands for the amplifier's rated 20 W; a volume that asks for more is cut off there.
+  Ghostbusters' attract mode is silent; coins and the game start play their sounds and music.
 - **LCD insert** (Ghostbusters' Ecto goggles): a node board with a 160x128 colour display and the
   title's `lcdinsert.bin` in its own flash (a 32-byte header, then BGR565 frames stored with rows
   and columns swapped). The game shows one frame, or runs a range of frames at a period in 1/1280 s
@@ -707,8 +709,8 @@ Spider-Man The Pin's (`smancp`: SAM's `sman` and `cp`), from PinMAME's SAM sets 
    sends one, see Coils above); command 0x43
    (coil priority, a query answered with zeros); the LCD insert's fill command, the meaning of
    its animation-status reply (answered with zeros) and of a run's loop count.
-3. Sound, what is left: the amplifier's gain steps (set through `/dev/amp`) and the center and
-   headphone volumes are not applied.
+3. Sound, what is left: the cabinet speaker and the headphones, which have volumes and gains of
+   their own, are not played.
 4. PinMAME, what is left: VPinMAME (the COM controller) has not been checked; only CMake builds
    the subsystem (not the makefiles or the Visual Studio projects); the game lists do not name the
    set yet. A Visual Studio build of the subsystem runs at about half the speed of a GCC one.
