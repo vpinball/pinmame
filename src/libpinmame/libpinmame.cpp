@@ -3063,7 +3063,7 @@ static void SetupMsgApiSegDisplays()
       {
       case CORE_IMPORT: assert(parent_layout == NULL); parent_layout = layout + 1; layout = layout->importedLayout - 1; break;
       case CORE_DMD: // DMD displays and LED matrices (for example RBION,... search for CORE_NODISP to list them)
-      case CORE_VIDEO: // Video display for games like Baby PacMan, frames are stored as RGB8
+      case CORE_VIDEO: // Video displays (see SetupMsgApiVideoDisplays)
          break;
       default: // Alphanumeric segment displays
          segLayout[nSegLayouts] = layout;
@@ -3856,7 +3856,7 @@ static void SetMemMapImpl(uint8_t* platform, size_t platformSize, uint8_t* game,
                   char* pStr = msgLocals.memMapStringBuffer;
                   for (auto offset : offsets)
                   {
-                     const uint8_t byte = (*(ptr + (offset - baseOffset))) & byteMask;
+                     const uint8_t byte = (*(ptr + (int)(offset - baseOffset))) & byteMask; // signed: "offsets" may list bytes in any order (initials kept back to front)
 
                      if (byte == 0)
                      {

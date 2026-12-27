@@ -1498,6 +1498,13 @@ static void core_dmd_video_update(struct mame_bitmap *bitmap, const struct recta
 // Segment display handler
 //
 
+// TODO layouts without a mapping (also unsupported by VPX's AlphaDMD plugin!), from the driver layouts (2026-12):
+// - Zaccaria: 5x8 (74 sets, e.g. Black Belt), 5x7 (38, e.g. Devil Riders), 4x8+2x2 (Escape, Movie Masters), 4x8 (Formula 1), Heavy Metal
+// - Recel System III: 6,1,1,6,1,6,2,6,2,16,16 (17 sets)
+// - Spanish/Italian makers (Inder, Bell Games, Petaco, LTD, Mac, Spinball, ...): 4x6+2x1 (26 sets, e.g. Cosmic, Gemini),
+//   4x6+3+2 (10, e.g. Antar), 4x6+1,1,2,6,1,1 (8, Mac), 4x6+2+3 (7, e.g. Space Gambler), 2x5+... (LTD), ...
+// - Bally 6 player games (Six Million Dollar Man), single display and other uncommon layouts (Big Bat, Still Crazy, Pennant Fever,
+//   Cue, Rapid Fire, Annie, ...), Kiss prototype (4x16 numeric), Ice Cold Beer, Apollo 13
 core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UINT8 *disp_num_segs, const char* GameName) {
 	core_segOverallLayout_t layout = CORE_SEGLAYOUT_None;
 
@@ -1516,13 +1523,19 @@ core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UI
 				layout = CORE_SEGLAYOUT_2x7Num_2x7Num_4x1Num_gen7;
 			break;
 		case GEN_S7:
-			if (strncasecmp(GameName, "hypbl", 5) == 0) // Hyperball
+			if ((strncasecmp(GameName, "hypbl", 5) == 0) || // Hyperball
+				(strncasecmp(GameName, "splbn", 5) == 0)) // Spellbinder, which uses the Hyperball displays
 				layout = CORE_SEGLAYOUT_2x7Num_4x1Num_1x16Alpha;
+			else if (disp_num_segs[0] == 6) // Firepower S7 sets with System 6 displays (6 digits)
+				layout = CORE_SEGLAYOUT_2x6Num_2x6Num_4x1Num;
 			else
 				layout = CORE_SEGLAYOUT_2x7Num_2x7Num_4x1Num_gen7;
 			break;
 		case GEN_S9:
-			layout = CORE_SEGLAYOUT_2x7Num10_2x7Num10_4x1Num;
+			if (strncasecmp(GameName, "szone", 5) == 0) // Strike Zone, a bowling game: 6 players with 4 digits, as the System 11 bowling games
+				layout = CORE_SEGLAYOUT_6x4Num_4x1Num;
+			else
+				layout = CORE_SEGLAYOUT_2x7Num10_2x7Num10_4x1Num;
 			break;
 
 		case GEN_WPCALPHA_1:
@@ -1615,7 +1628,7 @@ core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UI
 						layout = CORE_SEGLAYOUT_2x6Num_2x6Num_4x1Num;
 						break;
 					case 7:
-						if (strncasecmp(GameName, "medusa", 6) == 0)
+						if (total_disp == 9 && disp_num_segs[8] == 2) // 3 additional 2 digit displays: Medusa, Mr. & Mrs. Pac-Man
 							layout = CORE_SEGLAYOUT_2x7Num_2x7Num_10x1Num;
 						else
 							layout = CORE_SEGLAYOUT_2x7Num_2x7Num_4x1Num;
@@ -1628,12 +1641,20 @@ core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UI
 			layout = CORE_SEGLAYOUT_4x7Num10;
 			break;
 		case GEN_BYPROTO:
-			layout = CORE_SEGLAYOUT_2x6Num_2x6Num_4x1Num;
+			switch(disp_num_segs[0]){
+				case 6: // Bow & Arrow, Boomerang
+					layout = CORE_SEGLAYOUT_2x6Num_2x6Num_4x1Num;
+					break;
+				case 7: // Eight Ball Deluxe and Flash Gordon prototypes: 9 segment displays
+					layout = CORE_SEGLAYOUT_2x7Num10_2x7Num10_4x1Num;
+					break;
+				// Kiss prototype: 4 displays of 16 digits, no matching layout
+			}
 			break;
 
-		// hankin
+		// hankin: 4x6 + 2x2 displays of 9 segments (see hnkgames.c)
 		case GEN_HNK:
-			layout = CORE_SEGLAYOUT_2x20Alpha;
+			layout = CORE_SEGLAYOUT_2x6Num10_2x6Num10_4x1Num;
 			break;
 
 		// Stern SPIKE 1's ELG titles (Transformers/Avengers The Pin): one line of 16 CORE_SEG16S characters, shown on the upper row (see core_seg_alpha_frame_data)
@@ -1652,6 +1673,30 @@ core_segOverallLayout_t layoutAlphanumericFrame(UINT64 gen, UINT8 total_disp, UI
 		case GEN_ZAC1:
 			break;
 		case GEN_ZAC2:
+			break;
+	}
+
+	// The numeric layouts take 4 score displays plus 4 credit/ball digits (none for 4x7Num10): games with fewer digits (single player,
+	// Pennant Fever, Cue,...) would get them drawn in the wrong places. Counted over all entries, as some drivers split a display (Bally 6803)
+	switch(layout){
+		case CORE_SEGLAYOUT_2x6Num_2x6Num_4x1Num:
+		case CORE_SEGLAYOUT_2x6Num10_2x6Num10_4x1Num:
+		case CORE_SEGLAYOUT_2x7Num_2x7Num_4x1Num:
+		case CORE_SEGLAYOUT_2x7Num_2x7Num_10x1Num:
+		case CORE_SEGLAYOUT_2x7Num_2x7Num_4x1Num_gen7:
+		case CORE_SEGLAYOUT_2x7Num10_2x7Num10_4x1Num:
+		case CORE_SEGLAYOUT_4x7Num10:
+		{
+			const int digits = (layout == CORE_SEGLAYOUT_2x6Num_2x6Num_4x1Num || layout == CORE_SEGLAYOUT_2x6Num10_2x6Num10_4x1Num) ? 6 : 7;
+			const int needed = 4 * digits + (layout == CORE_SEGLAYOUT_4x7Num10 ? 0 : 4);
+			int total = 0;
+			for (int i = 0; i < total_disp; i++)
+				total += disp_num_segs[i];
+			if (total < needed)
+				layout = CORE_SEGLAYOUT_None;
+			break;
+		}
+		default:
 			break;
 	}
 
