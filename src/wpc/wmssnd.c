@@ -3035,6 +3035,12 @@ static void adsp_txCallback(int port, INT32 data) {
 }
 
 #ifdef WPCDCSSPEEDUP
+/* The 1994+ ROMs run the decoder with AR saturation (AR_SAT in MSTAT) enabled:
+   ALU results that overflow are limited to full scale instead of wrapping around */
+INLINE INT16 dcs_ar_sat(const INT32 v) {
+  return (INT16)((v > 32767) ? 32767 : (v < -32768) ? -32768 : v);
+}
+
 /*
  *   Speedup for DCS games from 1994 and later.
  *
@@ -3099,20 +3105,20 @@ UINT32 dcs_speedup(UINT32 pc) {
       ay0 = *i2;
 			/* 2B4C       AR = AX0 + AY0, AX1 = DM(I0,M2) */
       ax1 = *i0--;
-      ar = ax0 + ay0;
+      ar = dcs_ar_sat(ax0 + ay0);
 			/* 2B4D       AR = AX0 - AY0, DM(I0,M1) = AR */
       *i0++ = ar;
-      ar = ax0 - ay0;
+      ar = dcs_ar_sat(ax0 - ay0);
 			/* 2B4E       DM(I2,M1) = AR */
       *i2++ = ar;
 			/* 2B4F       AY1 = DM(I2,M0) */
       ay1 = *i2;
 			/* 2B50       AR = AX1 + AY1 */
-      ar = ax1 + ay1;
+      ar = dcs_ar_sat(ax1 + ay1);
 			/* 2B51       DM(I0,M1) = AR */
       *i0++ = ar;
 			/* 2B52       AR = AX1 - AY1 */
-      ar = ax1 - ay1;
+      ar = dcs_ar_sat(ax1 - ay1);
 			/* 2B53       DM(I2,M1) = AR */
       *i2++ = ar;
     }
@@ -3189,16 +3195,16 @@ UINT32 dcs_speedup(UINT32 pc) {
           mr = (mr + tmp + 0x8000) & (((tmp & 0xffff) == 0x8000) ? 0xfffeffff : 0xffffffff);
 			/* 2B72           AR = AY0 - AX0, MX0 = DM(I1,M1) */
           mx0 = *i1++;
-          ar = ay0 - ax0;
+          ar = dcs_ar_sat(ay0 - ax0);
 			/* 2B73           AR = AX0 + AY0, DM(I0,M1) = AR */
           *i0++ = ar;
-          ar = ax0 + ay0;
+          ar = dcs_ar_sat(ax0 + ay0);
 			/* 2B74           AR = AY1 - MR1, DM(I2,M1) = AR */
           *i2++ = ar;
-          ar = ay1 - (mr>>16);
+          ar = dcs_ar_sat(ay1 - (mr>>16));
 			/* 2B75           AR = MR1 + AY1, DM(I0,M1) = AR */
           *i0++ = ar;
-          ar = (mr>>16) + ay1;
+          ar = dcs_ar_sat((mr>>16) + ay1);
 			/* 2B76           DM(I2,M1) = AR */
           *i2++ = ar;
         }
