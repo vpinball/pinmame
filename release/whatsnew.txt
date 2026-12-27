@@ -135,6 +135,7 @@ Slightly improved YM262 sound for Sir Lancelot
 Slightly improved Astrocade sound for Rotation VIII
 Slightly improved MC3417 (Bally -56) speech (e.g. Flash Gordon Vocalizer), should feature less 'clicks'
 Fixed choppy HC55516 speech (Williams System 3 to 11, WPC before DCS) with a sample rate above 48000Hz
+Fixed DCS crackling at high volume settings (saturate in the sound decoder speedup path, 'old' DCS (IJ, STTNG, JD) stays as-is, like the original machines) 
 Improved AY8910 sound emulation (more accurate noise, measured DAC curve, 16-step envelope)
 Improved TMS52X0 sound emulation (more accurate, many previously needed hacks disabled)
 Improved (slightly) the SN76496/SN76489(A)/SN76494 sound emulation (more accurate noise and fix lowest note)
