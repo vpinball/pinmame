@@ -769,6 +769,14 @@ void postprocess_commands(const unsigned int combined_cmd) {
 		}
 	}
 
+	// Stern SPIKE 1: calls 3 to 10 are the game's se_quiet_track_0 to _7, which stop what plays on a
+	// track; the driver also reports the game's quiet and kill functions as these. Track 0 is the music's
+	if (hardware_gen == GEN_SPIKE1 && combined_cmd == 0x0003) // se_quiet_track_0: stop music
+	{
+		ALT_INFO(0, "Stopping MUSIC(5)");
+		processor->stopMusic();
+	}
+
 	OUTDENT;
 	ALT_DEBUG(0, "END postprocess_commands()");
 }
