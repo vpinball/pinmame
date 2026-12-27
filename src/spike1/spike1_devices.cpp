@@ -1828,7 +1828,10 @@ void spike1_devices::limit_motors_run(uint64_t now_ns)
 //              43 bytes (Heavy Metal, 0.67):         four bytes, then three at 21, the EOS at 24
 //            (Heavy Metal's slings fire on either of two switches)
 // What the traffic shows: flippers pulse at full power, then hold at power 2 while the button
-// stays closed; pops and slings pulse once per closure; one-shot coils pulse at power 1 for time 1
+// stays closed; pops and slings pulse once per closure; one-shot coils pulse at power 1 for time 1.
+// The boards' firmware (read in 0.18.4 to 0.52.0) counts the hold-off from the fire, not from the
+// end of the pulse, and a change of the trigger switch meanwhile starts it again. The flippers' is
+// 0: every press fires them, also one during the pulse of the press before
 
 static uint32_t ticks_ms(const uint8_t *p) { return uint32_t(p[0] | (p[1] << 8)) * 1000u / NODE_TICK_HZ; }
 
@@ -1911,13 +1914,16 @@ void spike1_devices::run_reflexes(uint8_t node, uint64_t now_ns)
 	for (coil &c : m_coil[node]) {
 		if (!c.reflex) continue;
 		const bool active = reflex_triggered(node, c);
-		if (active && !c.trigger_was_active && now_ns >= c.holdoff_end_ns) {
+		const bool held_off = now_ns < c.holdoff_end_ns;
+		if (held_off && active != c.trigger_was_active)
+			c.holdoff_end_ns = now_ns + uint64_t(c.reflex_holdoff_ms) * 1000000;
+		if (active && !c.trigger_was_active && !held_off) {
 			c.power1 = c.reflex_power1;
 			c.power2 = c.reflex_power2;
 			c.phase1_end_ns = now_ns + uint64_t(c.reflex_pulse_ms) * 1000000;
 			c.phase2_end_ns = 0;
 			c.holding = c.reflex_power2 != 0;
-			c.holdoff_end_ns = c.phase1_end_ns + uint64_t(c.reflex_holdoff_ms) * 1000000;
+			c.holdoff_end_ns = now_ns + uint64_t(c.reflex_holdoff_ms) * 1000000;
 			c.check = false;
 			if (!((m_coil_mask[node] >> unsigned(&c - m_coil[node])) & 1)) c.shown = std::max(c.shown, c.power1);
 		} else if (!active && c.trigger_was_active && c.holding) {
