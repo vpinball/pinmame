@@ -160,11 +160,12 @@ public:
 	// no such channel or switch
 	bool link_limit_motor(uint16_t forward_led, uint16_t backward_led, uint16_t home_switch, uint16_t away_switch, uint32_t travel_ms);
 
-	// Sound: what the game sends its DAC, 16-bit stereo at audio_rate() Hz. The device takes the
+	// Sound: what the game sends its DAC, stereo at audio_rate() Hz, through the volume and the
+	// amplifier's gain, as float (1.0 at the rated output, louder not clipped). The device takes the
 	// game's writes at the pace the DAC plays them in emulated time; a host takes the samples
 	// (interleaved left/right) as it plays them. Unclaimed samples beyond a second are dropped
 	uint32_t audio_rate() const { return m_audio_rate; }
-	size_t audio_take(int16_t *out, size_t frames);
+	size_t audio_take(float *out, size_t frames);
 
 	// The LCD insert - a node board with its own 160x128 display - when the title has one: the
 	// frame of the title's lcdinsert.bin it shows at now_ns (-1: none), its backlight (0-255), and
@@ -412,7 +413,7 @@ private:
 		uint8_t flags = 0;
 	};
 	insert_channel m_insert[4];
-	std::vector<uint8_t> m_insert_image;      // lcdinsert.bin
+	std::vector<uint8_t> m_insert_image; // lcdinsert.bin
 	uint32_t m_insert_frames = 0;
 	uint8_t m_insert_backlight = 0;
 	std::vector<uint16_t> m_insert_rgb;
@@ -438,9 +439,9 @@ private:
 
 	// Sound
 	uint32_t m_audio_rate = 44100;
-	double m_amp_gain_db = 0;        // the main speakers' gain, set at start
-	uint64_t m_audio_until_ns = 0;   // when the DAC will have played what the game has written
-	std::deque<int16_t> m_audio;
+	float m_amp_gain = 1.f;        // the main speakers' gain as a factor (amp_gain), set at start
+	uint64_t m_audio_until_ns = 0; // when the DAC will have played what the game has written
+	std::deque<float> m_audio;
 	int32_t audio_write(uint32_t buf, uint32_t len, uint64_t now_ns, uint64_t &wait_ns);
 
 	// DMD

@@ -16,6 +16,7 @@
 #include "spike1_memory.h"
 
 #include <algorithm>
+#include <cmath>
 #include <chrono>
 #include <cstdio>
 #include <cctype>
@@ -351,7 +352,8 @@ int main(int argc, char **argv)
 	std::vector<bool> reflexes_armed;
 	FILE *wav = wav_path.empty() ? nullptr : std::fopen(wav_path.c_str(), "wb");
 	uint32_t wav_frames = 0, wav_rate = 0;
-	std::vector<int16_t> audio(2 * 4096);
+	std::vector<float> audio(wav ? 2 * 4096 : 0); // only for the WAV file
+	std::vector<int16_t> pcm(audio.size());
 	if (wav) { static const uint8_t blank[44] = {}; std::fwrite(blank, 1, sizeof(blank), wav); } // the header goes in at the end
 	const int slice = int(cfg.clock_hz / 1000 * slice_ms); // emulated time per run() call
 	const auto t0 = std::chrono::steady_clock::now();
@@ -412,7 +414,9 @@ int main(int argc, char **argv)
 		if (wav) {
 			wav_rate = linux_os.devices().audio_rate();
 			while (const size_t n = linux_os.devices().audio_take(audio.data(), audio.size() / 2)) {
-				std::fwrite(audio.data(), 4, n, wav);
+				for (size_t i = 0; i < 2 * n; i++) // the WAV is 16-bit: louder than full scale is clipped here
+					pcm[i] = int16_t(std::lround(std::clamp(audio[i], -1.f, 32767.f / 32768.f) * 32768.f));
+				std::fwrite(pcm.data(), 4, n, wav);
 				wav_frames += uint32_t(n);
 			}
 		}

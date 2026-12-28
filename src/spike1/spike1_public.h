@@ -143,10 +143,10 @@ int spike1_pinmame_video_key(const unsigned char *key);
 /* 1 when the title has encrypted LCD videos and no key for them yet: call after spike1_pinmame_start */
 int spike1_pinmame_needs_video_key(void);
 
-/* Sound: 16-bit stereo at spike1_pinmame_audio_rate(); takes up to frames frames, interleaved
-   left/right, and returns how many it took */
+/* Sound: stereo at spike1_pinmame_audio_rate(), as float (1.0 at the amplifier's rated output, louder
+   not clipped); takes up to frames frames, interleaved left/right, and returns how many it took */
 unsigned spike1_pinmame_audio_rate(void);
-unsigned spike1_pinmame_audio(short *dst, unsigned frames);
+unsigned spike1_pinmame_audio(float *dst, unsigned frames);
 
 #ifdef __cplusplus
 }

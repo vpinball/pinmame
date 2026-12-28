@@ -52,6 +52,7 @@
 #include "spike1.h"
 #include "../spike1/spike1_public.h"
 #include "../spike1/spike1_debug.h"
+#include <math.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -706,8 +707,10 @@ static core_tLCDLayout spike1_alnum[] = {
 };
 
 /*-------------------------------------------------
-/  sound: the game's DAC, 16-bit stereo, at the rate the game sets (Ghostbusters 44.1 kHz,
-/  Whoa Nellie 24 kHz): spike1_sync_io() moves the stream to it, the mixer resamples
+/  sound: the game's DAC, stereo, at the rate the game sets (Ghostbusters 44.1 kHz, Whoa Nellie
+/  24 kHz): spike1_sync_io() moves the stream to it, the mixer resamples. A float stream, with the
+/  volume and the amplifier's gain applied: louder than full scale will only be clipped where the
+/  mixer's output is 16-bit
 /-------------------------------------------------*/
 
 /* The machine makes its samples in time slices, and the stream can ask for a frame's worth before
@@ -715,11 +718,12 @@ static core_tLCDLayout spike1_alnum[] = {
    once 1/30 s is waiting; should it run dry anyway, the last sample is held - a gap of zeros would
    click - and the FIFO fills to its mark again */
 #define SPIKE1_FIFO 16384 /* stereo frames */
-static struct { INT16 s[2 * SPIKE1_FIFO]; int head, count, primed; INT16 last[2]; } fifo;
+static struct { float s[2 * SPIKE1_FIFO]; int head, count, primed; float last[2]; } fifo;
 
 static void spike1_snd_update(int num, INT16 **buffer, int length)
 {
-  static INT16 tmp[2 * 1024];
+  static float tmp[2 * 1024];
+  float * const left = (float *)buffer[0], * const right = (float *)buffer[1]; /* stream_init_multi_float */
   const int mark = (int)(locals.audioRate ? locals.audioRate : SPIKE1_AUDIO_RATE) / 30;
   int i, got = 0;
   (void)num;
@@ -731,7 +735,7 @@ static void spike1_snd_update(int num, INT16 **buffer, int length)
       fifo.s[2 * at    ] = tmp[2 * i];
       fifo.s[2 * at + 1] = tmp[2 * i + 1];
     }
-    SPIKE1_DEBUG_ONLY(for (i = 0; i < 2 * n; i++) { const unsigned a = (unsigned)(tmp[i] < 0 ? -tmp[i] : tmp[i]); if (a > diag.peak) diag.peak = a; })
+    SPIKE1_DEBUG_ONLY(for (i = 0; i < 2 * n; i++) { const unsigned a = (unsigned)(fabsf(tmp[i]) * 32768.f); if (a > diag.peak) diag.peak = a; }) /* in 16-bit steps: above 32767 is louder than full scale */
     fifo.count += n;
     got += n;
     if (n < want) break;
@@ -750,8 +754,8 @@ static void spike1_snd_update(int num, INT16 **buffer, int length)
       fifo.primed = 0;
       SPIKE1_DEBUG_ONLY(diag.shortfalls++;)
     }
-    buffer[0][i] = fifo.last[0];
-    buffer[1][i] = fifo.last[1];
+    left[i] = fifo.last[0];
+    right[i] = fifo.last[1];
   }
 }
 
@@ -760,7 +764,7 @@ static int spike1_sh_start(const struct MachineSound *msound)
   static const char *names[] = { "SPIKE 1 Left", "SPIKE 1 Right" };
   const int vol[2] = { MIXER(100, MIXER_PAN_LEFT), MIXER(100, MIXER_PAN_RIGHT) };
   (void)msound;
-  spike1_stream = stream_init_multi(2, names, vol, SPIKE1_AUDIO_RATE, 0, spike1_snd_update);
+  spike1_stream = stream_init_multi_float(2, names, vol, SPIKE1_AUDIO_RATE, 0, spike1_snd_update, 1);
   return spike1_stream < 0;
 }
 

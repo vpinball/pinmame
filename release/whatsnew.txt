@@ -216,6 +216,9 @@ Replaced existing arm7/AT91 JIT compiler with a new asmjit-library based one, wh
 Slightly improve Splin (Belgium) bingo sets (via i86 fixes)
 Caveman should now work consistently (also via i86 fixes)
 Fixed missing score digits for Inder
+Alphanumeric games on legacy external DMDs (dmddevice.dll), in VPinMAME's DMD window and in libPinMAME's DMD frames
+ with corrected layouts: Hankin, Strike Zone, Spellbinder, Firepower's System 7 (sets with 6 digit displays), Bally prototypes, Mr. & Mrs. Pac-Man and Police Force,
+ and games with too few digits for a layout (single player games, Pennant Fever, Cue, ...) get none instead of scrambled ones. Colorizations made from earlier frame dumps will no longer match though!
 Fixed F-14 solenoid 10 declared as a GI relay
 Fixed the RollerCoaster Tycoon 7.02, Spanish set not working
 

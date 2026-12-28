@@ -353,7 +353,8 @@ code (its symbols are in the program) rather than from any other emulator:
   game sets from its volume (0-63) through a table, so the volume buttons and the volume
   adjustment work, and then the gain the game gives the amplifier through `/dev/amp` (20 dB in WWE,
   26 dB in Game of Thrones and Ghostbusters, whose factory volumes are lower to match). Full scale
-  stands for the amplifier's rated 20 W; a volume that asks for more is cut off there.
+  stands for the amplifier's rated 20 W; a volume that asks for more passes on as louder float
+  samples, which PinMAME's own mixer only clips where its output is requested as 16-bit.
   Ghostbusters' attract mode is silent; coins and the game start play their sounds and music.
 - **LCD insert** (Ghostbusters' Ecto goggles): a node board with a 160x128 colour display and the
   title's `lcdinsert.bin` in its own flash (a 32-byte header, then BGR565 frames stored with rows
