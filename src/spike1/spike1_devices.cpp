@@ -208,7 +208,7 @@ void spike1_devices::start(const config &cfg)
 		std::memcpy(&m_lcd_image_id, head + 8, 4);
 		const uint32_t frames = head[1] | (head[2] << 8), width = head[3] | (head[4] << 8), height = head[5] | (head[6] << 8);
 		if (width == INSERT_HEIGHT && height == INSERT_WIDTH && head[7] == 16 &&
-		    head[0] + uint64_t(frames) * INSERT_WIDTH * INSERT_HEIGHT * 2 <= m_insert_image.size())
+		    head[0] + uint64_t(frames) * (INSERT_WIDTH * INSERT_HEIGHT * 2) <= m_insert_image.size())
 			m_insert_frames = frames;
 		SPIKE1_LOG("node bus: LCD insert image " + hex(m_lcd_image_id) + ", " + std::to_string(frames) + " frames of " +
 			std::to_string(width) + 'x' + std::to_string(height) + (m_insert_frames ? "" : " (not a layout the model shows)"));
@@ -1187,7 +1187,7 @@ void spike1_devices::elg_load_tables()
 		if (!table(map.c_str(), t) || t.size() != MAP_INPUTS * MAP_ENTRY + MAP_STATE_BYTES) continue;
 		std::vector<switch_info> found;
 		for (uint32_t position = 0; position < MAP_INPUTS; position++) {
-			const uint8_t *e = &t[position * MAP_ENTRY];
+			const uint8_t * const e = &t[position * MAP_ENTRY];
 			const uint32_t byte = uint32_t(e[0] | (e[1] << 8) | (e[2] << 16) | (uint32_t(e[3]) << 24)), mask = e[4];
 			if (!mask || (mask & (mask - 1)) || byte > 7) continue;
 			unsigned bit = 0;
@@ -1224,7 +1224,7 @@ void spike1_devices::elg_load_tables()
 // significant bit of a byte first. The game paces its frames itself
 int32_t spike1_devices::alnum_write(uint32_t buf, uint32_t len)
 {
-	const uint8_t *p = m_mem.host(buf, len, false);
+	const uint8_t * const p = m_mem.host(buf, len, false);
 	if (!p) return -E_FAULT;
 	constexpr uint32_t plane = ALNUM_FRAME_BYTES / 4;
 	for (uint32_t i = 0; i < ALNUM_CHARS * ALNUM_SEGMENTS; i++) {
@@ -1875,7 +1875,7 @@ void spike1_devices::coil_fire(uint8_t node, const uint8_t *data, uint32_t len, 
 	// The short form, [coil] (the game's NODEBUS_CoilTrigger): the board fires the coil as its
 	// reflex (0x41) sets it, as if a trigger switch had closed - its first power for its first time,
 	// then its second power for its second time (none when that is 0). No title sends it in the
-	// harness; Spike 2's boards run it so (Rush's held gate)
+	// harness; SPIKE 2's boards run it so (Rush's held gate)
 	if (len == 1 && data[0] < COILS_PER_NODE && m_coil[node][data[0]].reflex_pulse_ms) {
 		const coil &c = m_coil[node][data[0]];
 		coil_pulse(node, data[0], c.reflex_power1, c.reflex_pulse_ms, c.reflex_hold_ms ? c.reflex_power2 : 0, c.reflex_hold_ms, now_ns);
@@ -2210,13 +2210,13 @@ const uint16_t *spike1_devices::insert_pixels(uint64_t now_ns)
 {
 	const int32_t f = insert_frame_index(now_ns);
 	if (f < 0) return nullptr;
-	const uint8_t *p = m_insert_image.data() + m_insert_image[0] + size_t(f) * INSERT_WIDTH * INSERT_HEIGHT * 2;
+	const uint8_t *const p = m_insert_image.data() + m_insert_image[0] + size_t(f) * (INSERT_WIDTH * INSERT_HEIGHT * 2);
 	// The file's frames are 128 wide and 160 high in the panel's scan order: the picture with rows
 	// and columns swapped (the Stern logo reads right only this way round)
 	m_insert_rgb.resize(INSERT_WIDTH * INSERT_HEIGHT);
 	for (uint32_t y = 0; y < INSERT_HEIGHT; y++)
 		for (uint32_t x = 0; x < INSERT_WIDTH; x++) {
-			const uint8_t *px = p + 2 * (x * INSERT_HEIGHT + y);
+			const uint8_t * const px = p + 2 * (x * INSERT_HEIGHT + y);
 			const uint16_t bgr = uint16_t((px[0] << 8) | px[1]); // red and blue swap places for RGB565
 			m_insert_rgb[y * INSERT_WIDTH + x] = uint16_t(((bgr & 0x1f) << 11) | (bgr & 0x07e0) | (bgr >> 11));
 		}

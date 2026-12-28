@@ -7,8 +7,7 @@
 // wait on real hardware (the ADC until it has sampled a buffer, the DMD until the panel takes the
 // next frame) says until when, in emulated time; the system-call layer blocks the thread.
 //
-// Bring-up stage: devices are modelled as the game's traffic shows they are needed, and what they
-// do not model yet is logged.
+// Bring-up stage: devices are modelled as the game's traffic shows they are needed, and what they do not model yet is logged.
 
 #pragma once
 
@@ -37,15 +36,14 @@ public:
 	// 64x32 dots of 4-bit red, green and blue, as four bitplanes
 	static constexpr uint32_t RGB_WIDTH = 64, RGB_HEIGHT = 32;
 	static constexpr uint32_t RGB_FRAME_BYTES = RGB_WIDTH * RGB_HEIGHT * 3 / 8 * 4;
-	// The alphanumeric display of the home models on Stern's earlier ELG framework (Transformers,
-	// Avengers The Pin): 32 characters of 16 segments, each segment at one of 16 levels, as four
-	// bitplanes
+	// The alphanumeric display of the home models on Stern's earlier ELG framework (Transformers, Avengers The Pin):
+	// 32 characters of 16 segments, each segment at one of 16 levels, as four bitplanes
 	static constexpr uint32_t ALNUM_CHARS = 32, ALNUM_SEGMENTS = 16;
 	static constexpr uint32_t ALNUM_FRAME_BYTES = ALNUM_CHARS * ALNUM_SEGMENTS / 8 * 4;
 
 	struct config
 	{
-		bool trace = false;   // log every transfer, not only new kinds of traffic (SPIKE1_DEBUG builds only)
+		bool trace = false; // log every transfer, not only new kinds of traffic (SPIKE1_DEBUG builds only)
 		std::function<void (const std::string &)> log; // only used in SPIKE1_DEBUG builds
 		// address of a symbol in the game program, 0 if it has none: the node bus reads the
 		// game's own board tables, so nothing about a title is hard-coded here
@@ -80,13 +78,13 @@ public:
 		kind type = kind::none;
 		std::string path;
 		uint16_t i2c_slave = 0;
-		uint64_t wait_until_ns = 0;   // a wait under way (the framebuffer's vblank wait)
+		uint64_t wait_until_ns = 0; // a wait under way (the framebuffer's vblank wait)
 	};
 	// Where the game mapped a device's memory: the framebuffer's pixels
 	void mapped(const handle &h, uint32_t addr, uint32_t len);
 
 	// Results follow the system-call convention - a byte count or value, or -errno - or WAIT
-	int32_t read(handle &h, uint32_t buf, uint32_t len, uint64_t now_ns, uint64_t &wait_ns, std::string &note);
+	int32_t read (handle &h, uint32_t buf, uint32_t len, uint64_t now_ns, uint64_t &wait_ns, std::string &note);
 	int32_t write(handle &h, uint32_t buf, uint32_t len, uint64_t now_ns, uint64_t &wait_ns, std::string &note);
 	int32_t ioctl(handle &h, uint32_t req, uint32_t arg, uint64_t now_ns, uint64_t &wait_ns, std::string &note);
 	// When a read finds data, for poll/select: at or before now_ns if it would now, NEVER if nothing
@@ -136,8 +134,7 @@ public:
 	// switched off. The game arms the flippers', slings' and pops' reflexes while a ball is in play
 	// and disarms them when it tilts and when a ball or the game ends - it sends them with no power
 	bool reflex_armed(uint8_t node, uint8_t position) const;
-	// An LED channel's level at now_ns, 0-255: on its way to the level the game last set, over that
-	// update's fade time
+	// An LED channel's level at now_ns, 0-255: on its way to the level the game last set, over that update's fade time
 	uint8_t led_level(uint8_t node, uint8_t position, uint64_t now_ns) const;
 	// For a host that animates a mechanism: the i-th motor the game has configured, in board and
 	// motor order (its position as the board counts it), then its steppers (a stepper's position is
@@ -155,9 +152,8 @@ public:
 	// A motor the game runs itself between two limit switches through an H-bridge on two LED
 	// channels (KISS's Starchild): while the forward channel is lit it goes toward the away switch,
 	// while the backward one is, toward home, taking travel_ms from one switch to the other. The
-	// channels and switches by their manual numbers; the motor stands at home at power-on, and
-	// comes after the steppers in motor_at(), as 0 (home) to 100 (away). False when the title has
-	// no such channel or switch
+	// channels and switches by their manual numbers; the motor stands at home at power-on, and comes
+	// after the steppers in motor_at(), as 0 (home) to 100 (away). False when the title has no such channel or switch
 	bool link_limit_motor(uint16_t forward_led, uint16_t backward_led, uint16_t home_switch, uint16_t away_switch, uint32_t travel_ms);
 
 	// Sound: what the game sends its DAC, stereo at audio_rate() Hz, through the volume and the
@@ -256,7 +252,7 @@ private:
 	void lcd_video_background();
 
 	// AC line sense: a sampled, rectified mains waveform - flat 0 V once the power goes off
-	uint64_t m_adc_next_ns = 0;   // when the buffer being sampled is complete
+	uint64_t m_adc_next_ns = 0; // when the buffer being sampled is complete
 	uint32_t m_adc_phase = 0;
 	bool m_power_off = false;
 
@@ -275,7 +271,7 @@ private:
 	bool m_nb_nodes_known = false;
 	uint32_t m_nb_part[128] = {};            // the part number of the board type the title expects at each address (0: not known)
 	size_t m_nb_poll = 0;
-	std::map<uint32_t, uint64_t> m_nb_counts;   // (cmd << 8 | node) -> frames
+	std::map<uint32_t, uint64_t> m_nb_counts;// (cmd << 8 | node) -> frames
 	std::set<uint32_t> m_nb_logged;          // (node << 8 | command) already reported as not modelled
 	uint8_t m_bridge_version[3] = {};        // of the title's netbridge firmware; zero when it has none
 	std::vector<uint32_t> m_chip_part;       // [proc key - 1]: NXP part ID of the title's node chips, in the game's order
@@ -294,25 +290,25 @@ private:
 		// configure (0x51, 0x57). Inputs as the firmware takes them: bit 6 used, bit 7 active when
 		// high (else when low), bits 0-5 the board's input
 		uint8_t home_in = 0, away_in = 0, watch_in = 0, enc_a = 0, enc_b = 0;
-		uint8_t out_down = 0, out_up = 0;   // the outputs driven to count down (home, or a target below) and up
-		uint8_t ramp = 0, least = 0;        // the duty ramp in 16 ms units, the least duty near the target
-		uint16_t settle[2] = {};            // ticks after a home or away switch is found
+		uint8_t out_down = 0, out_up = 0;    // the outputs driven to count down (home, or a target below) and up
+		uint8_t ramp = 0, least = 0;         // the duty ramp in 16 ms units, the least duty near the target
+		uint16_t settle[2] = {};             // ticks after a home or away switch is found
 		bool encoder = false;
-		uint8_t zone_raw = 1;               // the home input's level inside the home zone
+		uint8_t zone_raw = 1;                // the home input's level inside the home zone
 		// the firmware's state
 		uint8_t state = 1, phase = 0, speed = 0, flags = 0, duty = 0;
-		bool down = false;                  // the way it drives: status bit 1
+		bool down = false;                   // the way it drives: status bit 1
 		uint16_t status = 0;
 		int16_t position = 0, target = 0, start = 0, mid = 0;
-		uint32_t acc = 0, step = 0;         // the duty, times 256, and its change a tick
+		uint32_t acc = 0, step = 0;          // the duty, times 256, and its change a tick
 		uint16_t timeout = 0, timeout_left = 0, settle_left = 0;
-		uint8_t last_raw = 0;               // the home, away and watch inputs at the last tick (bits 0-2)
-		uint64_t at_ns = 0;                 // the loop has run up to here
+		uint8_t last_raw = 0;                // the home, away and watch inputs at the last tick (bits 0-2)
+		uint64_t at_ns = 0;                  // the loop has run up to here
 		// the mechanism (link_encoder_motor())
-		double x = -0.5;                    // counts from the edge of the home zone
-		int32_t counted = -1;               // floor(x) as the encoder last counted it
+		double x = -0.5;                     // counts from the edge of the home zone
+		int32_t counted = -1;                // floor(x) as the encoder last counted it
 		double low = -30000.0, high = 30000.0, counts_per_s = 50.0;
-		int8_t sign_down = -1, sign_up = 1; // which way each drive output moves it
+		int8_t sign_down = -1, sign_up = 1;  // which way each drive output moves it
 	};
 	std::map<uint32_t, motor> m_motors;      // (node << 8 | motor)
 	std::map<uint32_t, motor> m_mechanics;   // what link_encoder_motor() set, for motors not configured yet
@@ -381,8 +377,7 @@ private:
 	bool reflex_switch_active(uint8_t node, uint8_t sw) const;
 
 	// LEDs: up to 96 channels a board, an RGB LED taking three. An update gives each channel a level
-	// and a fade time; the board ramps the channel from where it is to the level in a straight line
-	// (led_set())
+	// and a fade time; the board ramps the channel from where it is to the level in a straight line (led_set())
 	static constexpr uint32_t LED_CHANNELS = 96;
 	static constexpr uint64_t LED_FADE_UNIT_NS = 16000000;
 	struct led_channel {
@@ -391,12 +386,12 @@ private:
 		uint8_t at(uint64_t now_ns) const;
 	};
 	std::vector<led_channel> m_led = std::vector<led_channel>(128 * LED_CHANNELS); // board-major
-	uint8_t m_led_mask[128][LED_CHANNELS / 8] = {};   // set bits: channels the game has switched off
+	uint8_t m_led_mask[128][LED_CHANNELS / 8] = {}; // set bits: channels the game has switched off
 	bool led_update(uint8_t node, uint8_t cmd, const uint8_t *data, uint32_t len, uint64_t now_ns);
 	bool led_update_run(uint8_t node, uint8_t cmd, const uint8_t *data, uint32_t len, uint64_t now_ns);
 	void led_set(uint8_t node, uint8_t position, uint8_t level, uint8_t fade, uint64_t now_ns);
 	uint8_t led_target(uint8_t node, uint8_t position) const;
-	int m_led_form = -1;   // 1: the older SDK's runs of channels (led_update_run), 0: packed, -1: not known yet
+	int m_led_form = -1; // 1: the older SDK's runs of channels (led_update_run), 0: packed, -1: not known yet
 
 	std::vector<output_info> m_coils, m_leds;
 
@@ -404,8 +399,8 @@ private:
 	struct insert_channel
 	{
 		bool shown = false;
-		bool running = false;            // a run steps through frames; otherwise one frame stays
-		uint32_t frame = 0;              // the frame that stays, or a run's first frame
+		bool running = false;          // a run steps through frames; otherwise one frame stays
+		uint32_t frame = 0;            // the frame that stays, or a run's first frame
 		uint32_t last = 0, loop_first = 0, loop_last = 0;
 		uint16_t loops = 0;
 		bool loop = false;
@@ -445,7 +440,7 @@ private:
 	int32_t audio_write(uint32_t buf, uint32_t len, uint64_t now_ns, uint64_t &wait_ns);
 
 	// DMD
-	uint64_t m_dmd_next_ns = 0;   // when the panel takes the next frame
+	uint64_t m_dmd_next_ns = 0;    // when the panel takes the next frame
 	uint64_t m_dmd_frames = 0;
 	uint8_t m_dmd_dots[DMD_WIDTH * DMD_HEIGHT] = {};
 	uint64_t m_rgb_frames = 0;
@@ -478,8 +473,7 @@ private:
 	// The ELG framework's node bus and tables (Transformers, Avengers The Pin): its boards' bus addresses
 	bool m_elg = false;
 	std::vector<uint8_t> m_elg_nodes;
-	// The bridge's 64-byte EEPROM, kept in the NVRAM block with the I2C EEPROMs under a number no
-	// I2C slave has
+	// The bridge's 64-byte EEPROM, kept in the NVRAM block with the I2C EEPROMs under a number no I2C slave has
 	static constexpr uint16_t ELG_BRIDGE_EEPROM = 0x8000;
 	static constexpr uint32_t ELG_BRIDGE_EEPROM_BYTES = 64;
 	void elg_node_bus(const uint8_t *p, uint32_t len, uint64_t now_ns, std::string &note);
