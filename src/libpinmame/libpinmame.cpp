@@ -1547,6 +1547,24 @@ PINMAMEAPI void PinmameSetCheat(const int cheat)
 }
 
 /******************************************************
+ * PinmameGetFactoryVolumeMax
+ ******************************************************/
+
+PINMAMEAPI int PinmameGetFactoryVolumeMax()
+{
+	return pmoptions.factory_volume_max;
+}
+
+/******************************************************
+ * PinmameSetFactoryVolumeMax
+ ******************************************************/
+
+PINMAMEAPI void PinmameSetFactoryVolumeMax(const int factoryVolumeMax)
+{
+	pmoptions.factory_volume_max = factoryVolumeMax ? 1 : 0;
+}
+
+/******************************************************
  * PinmameSetRecord
  ******************************************************/
 

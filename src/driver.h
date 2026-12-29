@@ -95,6 +95,7 @@ typedef struct {
   int vgmwrite; // bool
   int force_mono_to_stereo; // bool
   int bsmt2000_lle; // bool: BSMT2000 sound runs the chip's own program (needs bsmt2000.bin) instead of the high level emulation
+  int factory_volume_max; // bool: the sound board gets its loudest master volume that does not clip instead of the game's one, and the mixer brings its sound back to the game's (see sndbrd.c)
 #ifdef PINMAME_HOST_UART
   char *serial_device;         /* COM or /dev/tty mapped to WPC95 UART */
 #endif
