@@ -14,6 +14,7 @@
 #include "spike1_debug.h"
 #include "spike1_memory.h"
 
+#include <array>
 #include <cstdint>
 #include <deque>
 #include <functional>
@@ -411,7 +412,8 @@ private:
 	std::vector<uint8_t> m_insert_image; // lcdinsert.bin
 	uint32_t m_insert_frames = 0;
 	uint8_t m_insert_backlight = 0;
-	std::vector<uint16_t> m_insert_rgb;
+	std::array<uint16_t, INSERT_WIDTH * INSERT_HEIGHT> m_insert_rgb {}; // insert_pixels' picture (RGB565)
+	int32_t m_insert_rgb_frame = -1;   // the frame m_insert_rgb holds, -1 for none
 	bool insert_command(const uint8_t *data, uint32_t len, uint64_t now_ns, std::string &note);
 	uint32_t insert_channel_frame(const insert_channel &c, uint64_t now_ns) const;
 

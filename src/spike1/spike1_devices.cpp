@@ -187,6 +187,7 @@ void spike1_devices::start(const config &cfg)
 	m_lcd_image_id = 0;
 	m_insert_frames = 0;
 	m_insert_image.clear();
+	m_insert_rgb_frame = -1;
 	m_insert_backlight = 0;
 	m_fb_addr = m_fb_len = m_fb_yoffset = 0;
 	m_fb_frame_ns = 16666667;
@@ -1749,7 +1750,7 @@ void spike1_devices::motors_run(uint64_t now_ns)
 		const uint8_t node = uint8_t(it.first >> 8);
 		while (m.at_ns + MOTOR_TICK_NS <= now_ns) {
 			if (m.state == 1 && !m.duty && !m.timeout_left) { // nothing moves until a command
-				m.at_ns += (now_ns - m.at_ns) / MOTOR_TICK_NS * MOTOR_TICK_NS;
+				m.at_ns += (now_ns - m.at_ns) / MOTOR_TICK_NS * MOTOR_TICK_NS; // to the last whole tick: the tick grid stays in phase
 				m.last_raw = motor_pins(node, m);
 				break;
 			}
@@ -2210,16 +2211,17 @@ const uint16_t *spike1_devices::insert_pixels(uint64_t now_ns)
 {
 	const int32_t f = insert_frame_index(now_ns);
 	if (f < 0) return nullptr;
+	if (f == m_insert_rgb_frame) return m_insert_rgb.data(); // converted already
 	const uint8_t *const p = m_insert_image.data() + m_insert_image[0] + size_t(f) * (INSERT_WIDTH * INSERT_HEIGHT * 2);
 	// The file's frames are 128 wide and 160 high in the panel's scan order: the picture with rows
 	// and columns swapped (the Stern logo reads right only this way round)
-	m_insert_rgb.resize(INSERT_WIDTH * INSERT_HEIGHT);
 	for (uint32_t y = 0; y < INSERT_HEIGHT; y++)
 		for (uint32_t x = 0; x < INSERT_WIDTH; x++) {
 			const uint8_t * const px = p + 2 * (x * INSERT_HEIGHT + y);
 			const uint16_t bgr = uint16_t((px[0] << 8) | px[1]); // red and blue swap places for RGB565
 			m_insert_rgb[y * INSERT_WIDTH + x] = uint16_t(((bgr & 0x1f) << 11) | (bgr & 0x07e0) | (bgr >> 11));
 		}
+	m_insert_rgb_frame = f;
 	return m_insert_rgb.data();
 }
 
