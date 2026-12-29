@@ -76,6 +76,8 @@ static void adjust_snd(int offset) {
 static SWITCH_UPDATE(slalom) {
   if (inports) {
     CORE_SETKEYSW(inports[CORE_COREINPORT], 0x3f, 11);
+    if (!locals.isBr) // flipper buttons, see slalom03GameData
+      CORE_SETKEYSW(((inports[CORE_FLIPINPORT] & CORE_LLFLIPKEY) ? 0x80 : 0) | ((inports[CORE_FLIPINPORT] & CORE_LRFLIPKEY) ? 0x40 : 0), 0xc0, 11);
   }
 #ifdef MAME_DEBUG
   if (keyboard_pressed_memory_repeat(KEYCODE_B, 2)) {
@@ -324,7 +326,10 @@ static core_tLCDLayout dispSlalom[] = {
   {3,16,28,2,CORE_SEG8D}, {3,21,30,1,CORE_SEG8D}, {3,24,31,2,CORE_SEG8D},
   {0}
 };
-static core_tGameData slalom03GameData = {0,dispSlalom,{FLIP_SWNO(88,87),0,8}};
+// The cabinet switches (81-88) are in column 11, which is also CORE_FLIPPERSWCOL. With FLIP_SWNO(88,87), core.c took start (84)
+// and coin 2 (82) for the flipper buttons and overwrote the 87/88 set by a host. So no FLIP_SWNO: 87/88 are normal switches, and
+// the CPU drives the flipper coils itself (1 and 9). Not FLIP_SOL(FLIP_L), as its EOS bits would overwrite coin 1 and 3
+static core_tGameData slalom03GameData = {0,dispSlalom,{FLIP_L<<24,0,8}};
 static void init_slalom03(void) { core_gameData = &slalom03GameData; }
 ROM_START(slalom03)
   NORMALREGION(0x10000, REGION_CPU1)
