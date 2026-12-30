@@ -37,6 +37,20 @@ public:
 			timer_enable(m_timer[tnum],0);
 	}
 
+	// ymfm calls this for a mode register write ($14: timer load/start, flag and IRQ reset) that takes effect only
+	// 'clocks' master clocks later in the chip (8 on the YM2151), so apply it then. WPC89 sound relies on this delay,
+	// but needs more in PinMAME: see wmssnd.c
+	virtual void ymfm_sync_mode_write_delayed(uint8_t data, uint32_t clocks) override
+	{
+		timer_set(clocks / baseclock, ((baseindex / 2) << 8) | data, mode_write_callback);
+	}
+	static void mode_write_callback(int param)
+	{
+		ymfm_interface_ym2151 * const intf = s_intf[(param >> 8) & 7];
+		if (intf) // the chip may be gone (machine stopped meanwhile)
+			intf->m_engine->engine_mode_write(uint8_t(param));
+	}
+
 	virtual void ymfm_update_irq(bool asserted) override { if (irqhandler) (*irqhandler)(asserted); }
 
 	// the chip implementation calls this whenever data is written outside
@@ -50,7 +64,8 @@ public:
 	void set_irqhandler(void(*handler)(int irq)) { irqhandler = handler; }
 	void set_portwritehandler(mem_write_handler handler) { porthandler = handler; }
 	void set_clock(double clock) { baseclock = clock; }
-	void set_baseindex(int b) { baseindex = b; }
+	void set_baseindex(int b) { baseindex = b; s_intf[(b / 2) & 7] = this; }
+	~ymfm_interface_ym2151() { if (s_intf[(baseindex / 2) & 7] == this) s_intf[(baseindex / 2) & 7] = nullptr; }
 	void set_timercallback(void(*callback)(int param))
 	{
 		// allocate our timers
@@ -66,7 +81,9 @@ private:
 	mame_timer* m_timer[2];			/* timer A/B */
 	double baseclock;
 	int baseindex;					/* (chip index)*2, added to tnum when scheduling */
+	static ymfm_interface_ym2151* s_intf[8]; /* by chip index, for the delayed mode writes' timer callback */
 };
+ymfm_interface_ym2151* ymfm_interface_ym2151::s_intf[8] = {};
 
 class ymfm_ym2151
 {

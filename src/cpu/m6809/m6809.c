@@ -704,6 +704,10 @@ int m6809_execute(int cycles)	/* NS 970908 */
 
 			m6809.ireg = ROP(PCD);
 			PC++;
+			// TODO: an instruction's memory accesses happen before its cycles are counted below, so in emulated
+			// time a write lands at the start of the instruction, not at its cycle near the end. Devices that act a
+			// few cycles after a write then act too early, e.g. the YM2151's IRQ clear on the WPC89 sound board
+			// (worked around in wmssnd.c, see HAS_YM2151_YMFM). Fixing it changes the timing of every 6809 board
 #if BIG_SWITCH
             switch( m6809.ireg )
 			{

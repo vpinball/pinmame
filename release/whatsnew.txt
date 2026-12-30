@@ -70,6 +70,7 @@ Added Recel System III emulation, every known game: Poker Plus, Fair Fight, Mr. 
 Fixed and extended Sleic emulation (Bike Race, Io Moon, Pin-Ball), including some i86 fixes
 Fixed and extended Cirsa Sport 2000, including more i86 fixes and i8256 emulation
 Fixed and extended Stargame Mephisto, dto.
+Fixed the flipper switches of Stargame Slalom Code 0.3 (start and coin 2 no longer act as the flipper buttons, tables set switches 87/88 directly, and the flipper coils are the CPU controlled solenoids 1 (left) and 9 (right) instead of 45-48)
 Fixed a potential small problem with Bally VideoPins sound emulation
 "Hardwired" flippers (relay-gated, not the newer generation CPU-controlled ones) of all machines/generations now follow the cabinet buttons within about 1 ms instead of once per MAME-frame,
  and so do the flipper switches the CPU reads on all machines (for hosts that employ TimeFence via VPinMAME & libPinMAME)

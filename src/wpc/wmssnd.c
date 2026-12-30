@@ -246,8 +246,13 @@
 // HC55516 emulation code.)  Fixing the problem in the YM code makes
 // the clock consistent like it was designed to be.
 //
-// NOTE: The YMFM 2151 emulation core does not seem to accurately emulate this
-// behavior yet, thus we simulate this delay in the emulation code in here! (search for HAS_YM2151_YMFM)
+// NOTE: ymfm now delays a mode register write by the YM2151's 8 master clocks (2.2us at 3.58MHz,
+// ymfm_opm_pinmame_specific.h), but that is not enough in PinMAME: its 6809 core does an instruction's
+// memory write before counting the instruction's cycles, so in emulated time the write lands at the
+// start of the STA, about 2.5us before the next instruction's FIRQ check. Measured on Party Zone and
+// Funhouse: 8 clocks still lose 93% of the FIRQs, 11 clocks (3.1us) none. So the write is still
+// deferred by 3us in here (search for HAS_YM2151_YMFM)
+// TODO: once the 6809 core writes at the right cycle (see m6809_execute), retest without the deferral
 #define PREDCS_FIRQ_HACK_FIXED
 
 //This awful hack WAS here to prevent a bug that caused the speech pitch to be too low on pre-dcs games when

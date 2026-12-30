@@ -8,9 +8,9 @@
 
 ## PinMAME notes
 
-The sources here follow the standalone [ymfm](https://github.com/aaronsgiles/ymfm) repository, last synced with its master of 2026-12-07 (3057ed7). It now has MAME's newer ADPCM-B (timing rework, used by the Y8950) and EOS handling for the Y8950/OPNA/OPNB, plus fixes that MAME's copy ([3rdparty/ymfm](https://github.com/mamedev/mame/tree/master/3rdparty/ymfm), checked 2026-12-08, a12d539) doesn't have yet.
+The sources here follow the standalone [ymfm](https://github.com/aaronsgiles/ymfm) repository, last synced with its master of 2026-12-30 (9e5e642). It has MAME's newer ADPCM-B (timing rework, used by the Y8950) and EOS handling for the Y8950/OPNA/OPNB, plus fixes that MAME's copy ([3rdparty/ymfm](https://github.com/mamedev/mame/tree/master/3rdparty/ymfm), last changed 2026-10-25, 5f59597, checked 2026-12-30) doesn't have yet.
 
-* `ymfm_*_pinmame_specific.h` are PinMAME's own glue code (C entry points, timers, IRQs, external memory/ports), included at the end of `ymfm_opl.cpp`, `ymfm_opm.cpp` and `ymfm_opn.cpp`
+* `ymfm_*_pinmame_specific.h` are PinMAME's own glue code (C entry points, timers, IRQs, external memory/ports, the YM2151's delayed mode register writes), included at the end of `ymfm_opl.cpp`, `ymfm_opm.cpp` and `ymfm_opn.cpp`
 * every other difference to the standalone repository is marked `// PinMAME`; `// original ymfm` marks standalone code kept on purpose where MAME's copy differs
 * to sync again, take the standalone repository's `src` files, re-apply the marked lines and the glue includes, then check MAME's copy for changes the standalone repository doesn't have
 
