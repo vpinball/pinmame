@@ -41,17 +41,19 @@ Version 0.2, May 2000
 #ifdef HAVE_GETTIMEOFDAY
 /* Standard UNIX clock() is based on CPU time, not real time.
    Here is a real-time drop in replacement for UNIX systems that have the
-   gettimeofday() routine.  This results in much more accurate timing.
+   gettimeofday() routine, and so POSIX's clock_gettime(): CLOCK_MONOTONIC,
+   which setting the clock (NTP, a Raspberry Pi given the date after it
+   booted) does not move, so the throttle neither stalls nor races.
 */
 uclock_t uclock(void)
 {
-  static uclock_t init_sec = 0;
-  struct timeval tv;
-  
-  gettimeofday(&tv, 0);
-  if (init_sec == 0) init_sec = tv.tv_sec;
-  
-  return (tv.tv_sec - init_sec) * 1000000 + tv.tv_usec;
+  static time_t init_sec = 0;
+  struct timespec t;
+
+  clock_gettime(CLOCK_MONOTONIC, &t);
+  if (init_sec == 0) init_sec = t.tv_sec;
+
+  return (uclock_t)(t.tv_sec - init_sec) * 1000000 + t.tv_nsec / 1000;
 }
 #else
 
