@@ -162,6 +162,7 @@ static struct {
   int pos0;
   int pos1;
   int sndCmdMode, sndCmdWait, sndCmdFirst, sndCtrl; // sound commands on the solenoid lines, see by35_sndCmd
+  int momSol; // momentary solenoid last selected (0x0f = none), chime games only
 } locals;
 
 static void piaIrq(int num, int state) {
@@ -431,6 +432,11 @@ static WRITE_HANDLER(pia1b_w) {
   }
   coreGlobals.pulsedSolState = 0;
   if (!locals.cb21) {
+    // Chime games: the chimes, rung by momentary solenoids, are the only sound. Which solenoids
+    // are chimes depends on the game, so each coil pulse is logged by its solenoid number (1-15)
+    if (sb == SNDBRD_NONE && (data & 0x0f) != locals.momSol && (data & 0x0f) != 0x0f)
+      snd_cmd_log(0, (data & 0x0f) + 1);
+    locals.momSol = data & 0x0f;
     locals.solenoids |= coreGlobals.pulsedSolState = (1<<(data & 0x0f)) & 0x7fff;
   } else if (core_gameData->hw.gameSpecific1 & BY35GD_MARAUDER) {
     coreGlobals.pulsedSolState = (1<<(data & 0x0f)) & 0x7fff;
@@ -661,6 +667,7 @@ static WRITE_HANDLER(sb_ctrl_cb) {
 static MACHINE_INIT(by35) {
   int sb = core_gameData->hw.soundBoard;
   memset(&locals, 0, sizeof(locals));
+  locals.momSol = 0x0f;
 
   pia_config(BY35_PIA0, PIA_STANDARD_ORDERING, &by35_pia[0]);
   pia_config(BY35_PIA1, PIA_STANDARD_ORDERING, &by35_pia[1]);
