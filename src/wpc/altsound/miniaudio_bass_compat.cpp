@@ -21,6 +21,8 @@
 #include <unordered_map>
 #include <mutex>
 
+extern AltsoundLogger alog;
+
 // Defined by the integration layer
 extern StreamArray channel_stream;
 
@@ -87,7 +89,8 @@ static void MiniAudio_StreamEndCallback(void* pUserData, ma_sound* pSound)
 	}
 }
 
-unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop, bool use_loop_points)
+unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop,
+                                        bool use_loop_points, uint64_t loop_start, uint64_t loop_end)
 {
 	if (file.empty()) {
 		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
@@ -103,8 +106,15 @@ unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsig
 	// engine's rate would need the points scaled (a rounding error that adds up
 	// at every pass) and starts its resampler again at the loop start, which
 	// leaves a click at each joint
-	ma_uint64 loop_beg = 0, loop_end = 0;
-	const bool has_loop = loop && use_loop_points && MiniAudio_GetLoopPoints(file, loop_beg, loop_end);
+	// The row's loop points (altsound.csv LOOP_START / LOOP_END) win over the
+	// ones stored in the file (altsound.ini use_loop_points)
+	const bool row_loop = loop && (loop_start != 0 || loop_end != 0);
+	ma_uint64 loop_beg = 0, loop_fin = 0;
+	if (row_loop) {
+		loop_beg = loop_start;
+		loop_fin = loop_end ? loop_end : ~(ma_uint64)0;
+	}
+	const bool has_loop = row_loop || (loop && use_loop_points && MiniAudio_GetLoopPoints(file, loop_beg, loop_fin));
 
 	ma_decoder_config config = altsound_ma_decoder_config_init(ma_format_f32, g_channels, has_loop ? 0 : g_sampleRate);
 	ma_decoder* decoder = new ma_decoder();
@@ -127,8 +137,11 @@ unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsig
 
 	altsound_ma_sound_set_looping(sound, loop ? MA_TRUE : MA_FALSE);
 
-	if (has_loop)
-		altsound_ma_decoder_set_loop_point(decoder, loop_beg, loop_end);
+	if (has_loop && altsound_ma_decoder_set_loop_point(decoder, loop_beg, loop_fin) != MA_SUCCESS) {
+		// e.g. LOOP_END before LOOP_START: loop the whole file
+		ALT_WARNING(0, "Invalid loop points %llu..%llu for %s, looping the whole file",
+		            (unsigned long long)loop_start, (unsigned long long)loop_end, file.c_str());
+	}
 
 	unsigned int hstream = g_nextStreamId++;
 
@@ -188,6 +201,30 @@ bool MiniAudio_ChannelGetVolume(unsigned int hstream, float& value)
 	}
 
 	value = it->second.volume;
+	MiniAudio_ErrorSetCode(MA_SUCCESS);
+	return true;
+}
+
+bool MiniAudio_ChannelSetFade(unsigned int hstream, float value, unsigned int ms)
+{
+	if (hstream == MINIAUDIO_NO_STREAM) {
+		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
+		return false;
+	}
+
+	std::lock_guard<std::mutex> lock(g_streamMapMutex);
+	auto it = g_streamMap.find(hstream);
+	if (it == g_streamMap.end()) {
+		MiniAudio_ErrorSetCode(MA_INVALID_ARGS);
+		return false;
+	}
+
+	if (it->second.sound) {
+		if (ms == 0)
+			altsound_ma_sound_set_fade_in_pcm_frames(it->second.sound, value, value, 0);
+		else
+			altsound_ma_sound_set_fade_in_milliseconds(it->second.sound, -1.0f, value, ms); // -1: from the current level
+	}
 	MiniAudio_ErrorSetCode(MA_SUCCESS);
 	return true;
 }

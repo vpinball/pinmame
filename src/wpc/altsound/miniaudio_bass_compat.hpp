@@ -66,9 +66,16 @@ inline void MiniAudio_ErrorSetCode(int ma_err)
 	g_last_ma_err = ma_err;
 }
 
-unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop, bool use_loop_points = false);
+// use_loop_points: use the loop points stored in the file (altsound.ini use_loop_points)
+// loop_start / loop_end: loop points of the row (altsound.csv LOOP_START / LOOP_END) in frames of
+// the file, 0 / 0: none. They win over the file's own loop points. loop_end 0: the end of the file
+unsigned int MiniAudio_StreamCreateFile(bool mem, const std::string& file, unsigned long long length, bool loop,
+                                        bool use_loop_points = false, uint64_t loop_start = 0, uint64_t loop_end = 0);
 bool MiniAudio_ChannelSetVolume(unsigned int hstream, float value);
 bool MiniAudio_ChannelGetVolume(unsigned int hstream, float& value);
+// ramps the stream's fader (applied on top of its volume) from its current level to `value` over
+// `ms` milliseconds, 0 = at once
+bool MiniAudio_ChannelSetFade(unsigned int hstream, float value, unsigned int ms);
 unsigned int MiniAudio_ChannelSetSync(unsigned int hstream, unsigned int type, void* proc, void* user);
 bool MiniAudio_ChannelPlay(unsigned int hstream, bool restart);
 bool MiniAudio_ChannelPause(unsigned int hstream);

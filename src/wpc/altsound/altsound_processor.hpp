@@ -51,6 +51,9 @@ public:
 	// External interface to stop currently-playing MUSIC stream
 	bool stopMusic() override;
 
+	// called from the audio thread for every mixed buffer: ends expired DUCK_HOLDs
+	void tick() override;
+
 protected:
 
 private: // functions
@@ -70,8 +73,18 @@ private: // functions
 	// Stop currently-playing MUSIC stream
 	bool stopJingleStream();
 
-	// get lowest ducking value of all active streams
-	static float getMinDucking();
+	// get lowest ducking value of the active streams that duck the music (music = true) or the
+	// jingle, except the target stream itself; by = the stream that sets it, if any
+	static float getMinDucking(const AltsoundStreamInfo* target, const bool music, const AltsoundStreamInfo*& by);
+
+	// duck the music and the jingle by the active streams (io_mutex must be held)
+	static void updateDucking();
+
+	// ramp the target stream to its ducked level
+	static void duckStream(AltsoundStreamInfo* target, const bool music);
+
+	// stop the streams of a STOPS column / exclusive group (io_mutex must be held)
+	void applyStops(const AltsoundStops& stops);
 
 	// process music commands
 	bool process_music(AltsoundStreamInfo* stream_out);

@@ -23,6 +23,8 @@
 #include "altsound_logger.hpp"
 #include "miniaudio_bass_compat.hpp"
 
+#include <atomic>
+#include <limits>
 using std::string;
 
 // NOTE:
@@ -32,6 +34,9 @@ using std::string;
 //
 static AltsoundStreamInfo* cur_mus_stream = nullptr;
 static AltsoundStreamInfo* cur_jin_stream = nullptr;
+
+// number of streams whose DUCK_HOLD has not passed yet (see tick)
+static std::atomic<int> pending_holds{0};
 
 // Instance of global thread synchronization mutex
 extern std::mutex io_mutex;
@@ -125,9 +130,31 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 		return false;
 	}
 
-	BOOL play_music = FALSE;
-	BOOL play_jingle = FALSE;
-	BOOL play_sfx = FALSE;
+	const AltsoundSampleInfo& sample = samples[sample_idx];
+
+	// Streams this command ends before its own sample starts: the STOPS column, and the sample's
+	// own exclusive group (a new sound replaces the one on its DCS channel)
+	AltsoundStops stops = sample.stops;
+	if (sample.fname.empty() && sample.stop)
+		stops.music = true; // STOP of a control row
+	if (sample.group > 0)
+		stops.groups.push_back(sample.group);
+	if (stops.any())
+		applyStops(stops);
+
+	if (sample.fname.empty()) {
+		// control row: nothing to play
+		ALT_INFO(0, "Control row CMD(%04X): stops only", cmd_combined_in);
+		updateDucking();
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::handleCmd()");
+		return true;
+	}
+
+	bool play_music = false;
+	bool play_jingle = false;
+	bool play_sfx = false;
 
 	AltsoundStreamInfo* new_stream = new AltsoundStreamInfo();
 	unsigned int stream = MINIAUDIO_NO_STREAM;
@@ -138,6 +165,14 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 	new_stream->ducking     = samples[sample_idx].ducking;
 	new_stream->loop        = samples[sample_idx].loop;
 	new_stream->gain        = samples[sample_idx].gain;
+	new_stream->group       = samples[sample_idx].group;
+	new_stream->loop_start  = samples[sample_idx].loop_start;
+	new_stream->loop_end    = samples[sample_idx].loop_end;
+	new_stream->ducks_music     = samples[sample_idx].ducks_music;
+	new_stream->ducks_jingle    = samples[sample_idx].ducks_jingle;
+	new_stream->duck_attack_ms  = samples[sample_idx].duck_attack_ms;
+	new_stream->duck_release_ms = samples[sample_idx].duck_release_ms;
+	new_stream->duck_hold_ms    = samples[sample_idx].duck_hold_ms;
 
 	const int sample_channel = samples[sample_idx].channel;
 
@@ -151,7 +186,7 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 			// update stream storage
 			channel_stream[new_stream->channel_idx] = new_stream;
 
-			play_jingle = TRUE; // Defer playback until the end
+			play_jingle = true; // Defer playback until the end
 			cur_jin_stream = new_stream;
 			stream = cur_jin_stream->hstream;
 		}
@@ -171,7 +206,7 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 			// update stream storage
 			channel_stream[new_stream->channel_idx] = new_stream;
 		   
-			play_music = TRUE; // Defer playback until the end
+			play_music = true; // Defer playback until the end
 			cur_mus_stream = new_stream;
 			stream = cur_mus_stream->hstream;
 		}
@@ -191,7 +226,7 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 			// update stream storage
 			channel_stream[new_stream->channel_idx] = new_stream;
 
-			play_sfx = TRUE;// Defer playback until the end
+			play_sfx = true;// Defer playback until the end
 			stream = new_stream->hstream;
 		}
 		else {
@@ -208,21 +243,11 @@ bool AltsoundProcessor::handleCmd(const unsigned int cmd_combined_in)
 		return false;
 	}
 
-	// Get lowest ducking value from all channels (including music, jingle)
-	const float min_ducking = getMinDucking();
-	ALT_INFO(0, "Min ducking value: %.02f", min_ducking);
-
-	// set new music volume	
-	if (cur_mus_stream) {
-		// calculate ducked volume for music
-		const float adj_mus_vol = cur_mus_stream->gain * min_ducking;
-		setStreamVolume(cur_mus_stream->hstream, adj_mus_vol);
-	}
-	else {
-		// No music is currently playing.  If a music file starts later,
-		// the code above will ensure the volume will be set correctly
-		ALT_INFO(0, "No music stream. Skipping.");
-	}
+	// Duck the music by the lowest ducking value of all channels (including music, jingle)
+	new_stream->started = std::chrono::steady_clock::now();
+	if (new_stream->duck_hold_ms > 0 && new_stream->ducking < 1.0f && new_stream->ducking >= 0.0f)
+		++pending_holds;
+	updateDucking();
 
 	// Play pending sound determined above, if any
 	if (new_stream->hstream != MINIAUDIO_NO_STREAM) {
@@ -253,6 +278,7 @@ void AltsoundProcessor::init()
 	// reset stream tracking
 	cur_mus_stream = nullptr;
 	cur_jin_stream = nullptr;
+	pending_holds = 0;
 
 	if (!loadSamples()) {
 		ALT_ERROR(0, "FAILED AltsoundProcessor::loadSamples()");
@@ -584,6 +610,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::jingle_callback(unsigned int handle, un
 	unsigned int hstream_in = channel;
 	const AltsoundStreamInfo* stream_inst = static_cast<AltsoundStreamInfo*>(user);
 
+	// The stream may have been stopped (and its info deleted) after it ended and before this
+	// callback got the mutex: nothing left to do then
+	if (!isTrackedStream(stream_inst, hstream_in)) {
+		ALT_INFO(0, "JINGLE stream(%u) was already stopped", hstream_in);
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::jingle_callback()");
+		return;
+	}
+
 	// DAR@20230621
 	// The following is not strictly necessary, but I'm keeping it here until
 	// I'm comfortable these situations don't/can't happen
@@ -599,6 +635,7 @@ void ALTSOUNDCALLBACK AltsoundProcessor::jingle_callback(unsigned int handle, un
 
 	unsigned int inst_hstream = stream_inst->hstream;
 	const unsigned int inst_ch_idx = stream_inst->channel_idx;
+	const bool paused_music = stream_inst->ducking < 0.0f; // stream_inst is deleted with the stream below
 
 	ALT_INFO(0, "JINGLE stream(%u) finished on ch(%02d)", inst_hstream, inst_ch_idx);
 
@@ -612,22 +649,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::jingle_callback(unsigned int handle, un
 	channel_stream[inst_ch_idx] = nullptr;
 	cur_jin_stream = nullptr;
 
+	// re-calculate music ducking based on active channels.
+	updateDucking();
+
 	if (cur_mus_stream) {
 		unsigned int mus_hstream = cur_mus_stream->hstream;
-		ALT_INFO(0, "Adjusting MUSIC volume");
-
-		// re-calculate music ducking based on active channels.
-		const float min_ducking = getMinDucking();
-		ALT_INFO(0, "Min ducking value: %.02f", min_ducking);
-
-		// set new music volume
-		const float adj_mus_vol = cur_mus_stream->gain * min_ducking;
-		setStreamVolume(mus_hstream, adj_mus_vol);
 
 		// DAR@20230622
 		// This is a kludgy way to make sure we only resume paused playback
 		// when the stream that paused it ends
-		if (stream_inst->ducking < 0.0f && MiniAudio_ChannelIsActive(mus_hstream) == MINIAUDIO_ACTIVE_PAUSED) {
+		if (paused_music && MiniAudio_ChannelIsActive(mus_hstream) == MINIAUDIO_ACTIVE_PAUSED) {
 			ALT_INFO(0, "Resuming MUSIC playback");
 
 			if (!MiniAudio_ChannelPlay(mus_hstream, false)) {
@@ -657,6 +688,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::sfx_callback(unsigned int handle, unsig
 	unsigned int hstream_in = channel;
 	const AltsoundStreamInfo* stream_inst = static_cast<AltsoundStreamInfo*>(user);
 
+	// The stream may have been stopped (and its info deleted) after it ended and before this
+	// callback got the mutex: nothing left to do then
+	if (!isTrackedStream(stream_inst, hstream_in)) {
+		ALT_INFO(0, "SFX stream(%u) was already stopped", hstream_in);
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::sfx_callback()");
+		return;
+	}
+
 	// DAR@20230621
 	// The following is not strictly necessary, but I'm keeping it here until
 	// I'm comfortable these situations don't/can't happen
@@ -681,18 +722,8 @@ void ALTSOUNDCALLBACK AltsoundProcessor::sfx_callback(unsigned int handle, unsig
 	delete channel_stream[inst_ch_idx];
 	channel_stream[inst_ch_idx] = nullptr;
 
-	if (cur_mus_stream) {
-		unsigned int mus_hstream = cur_mus_stream->hstream;
-		ALT_INFO(0, "Adjusting MUSIC volume");
-
-		// re-calculate music ducking based on active channels.
-		const float min_ducking = getMinDucking();
-		ALT_INFO(0, "Min ducking value: %.02f", min_ducking);
-
-		// set new music volume
-		const float adj_mus_vol = cur_mus_stream->gain * min_ducking;
-		setStreamVolume(mus_hstream, adj_mus_vol);
-	}
+	// re-calculate music ducking based on active channels.
+	updateDucking();
 
 	OUTDENT;
 	ALT_DEBUG(0, "END: AltsoundProcessor::sfx_callback()");
@@ -714,6 +745,16 @@ void ALTSOUNDCALLBACK AltsoundProcessor::music_callback(unsigned int handle, uns
 
 	unsigned int hstream_in = channel;
 	const AltsoundStreamInfo* stream_inst = static_cast<AltsoundStreamInfo*>(user);
+
+	// The stream may have been stopped (and its info deleted) after it ended and before this
+	// callback got the mutex: nothing left to do then
+	if (!isTrackedStream(stream_inst, hstream_in)) {
+		ALT_INFO(0, "MUSIC stream(%u) was already stopped", hstream_in);
+
+		OUTDENT;
+		ALT_DEBUG(0, "END AltsoundProcessor::music_callback()");
+		return;
+	}
 
 	// DAR@20230621
 	// The following is not strictly necessary, but I'm keeping it here until
@@ -749,13 +790,150 @@ void ALTSOUNDCALLBACK AltsoundProcessor::music_callback(unsigned int handle, uns
 
 // ---------------------------------------------------------------------------
 
-float AltsoundProcessor::getMinDucking()
+void AltsoundProcessor::updateDucking()
+{
+	// The music is ducked by the lowest DUCK of the streams that duck it (all by default), the
+	// jingle by the streams with DUCKS jingle. The ducking is the stream's fader, on top of its
+	// volume (GAIN): a change ramps over DUCK_ATTACK of the stream that ducks it further, or over
+	// DUCK_RELEASE of the stream that ducked it before (immediately by default)
+	if (cur_mus_stream)
+		duckStream(cur_mus_stream, true);
+	else
+		ALT_INFO(0, "No music stream. Skipping.");
+
+	if (cur_jin_stream)
+		duckStream(cur_jin_stream, false);
+}
+
+// ---------------------------------------------------------------------------
+
+void AltsoundProcessor::duckStream(AltsoundStreamInfo* target, const bool music)
+{
+	ALT_INFO(0, "Adjusting %s volume", music ? "MUSIC" : "JINGLE");
+
+	const AltsoundStreamInfo* by = nullptr;
+	const float level = getMinDucking(target, music, by);
+	ALT_INFO(0, "Min ducking value: %.02f", level);
+
+	if (target->duck_applied && level == target->duck_level)
+		return;
+
+	unsigned int ramp_ms = 0;
+	if (!target->duck_applied)
+		ramp_ms = 0; // a new stream starts at the ducked level
+	else if (level < target->duck_level)
+		ramp_ms = by ? by->duck_attack_ms : 0;
+	else
+		ramp_ms = target->duck_level_release_ms;
+
+	if (!MiniAudio_ChannelSetFade(target->hstream, level, ramp_ms)) {
+		ALT_ERROR(0, "FAILED MiniAudio_ChannelSetFade(%u): %s", target->hstream, get_miniaudio_err());
+		return;
+	}
+	ALT_INFO(0, "Ducking stream(%u) to %.02f over %u ms", target->hstream, level, ramp_ms);
+
+	target->duck_applied = true;
+	target->duck_level = level;
+	target->duck_level_release_ms = by ? by->duck_release_ms : 0;
+}
+
+// ---------------------------------------------------------------------------
+
+void AltsoundProcessor::tick()
+{
+	// Runs on the audio thread for every mixed buffer: ends the ducking of streams whose DUCK_HOLD has
+	// passed. Only takes the mutex while such a hold is pending, and never waits for it (the next
+	// buffer tries again)
+	if (pending_holds.load() == 0)
+		return;
+
+	std::unique_lock<std::mutex> guard(io_mutex, std::try_to_lock);
+	if (!guard.owns_lock())
+		return;
+
+	const auto now = std::chrono::steady_clock::now();
+	int pending = 0;
+	bool expired = false;
+	for (const auto stream : channel_stream) {
+		if (!stream || stream->duck_hold_ms == 0 || stream->duck_expired || stream->ducking >= 1.0f || stream->ducking < 0.0f)
+			continue;
+
+		if (now - stream->started >= std::chrono::milliseconds(stream->duck_hold_ms)) {
+			ALT_INFO(0, "DUCK_HOLD of stream(%u) passed", stream->hstream);
+			stream->duck_expired = true;
+			expired = true;
+		}
+		else {
+			++pending;
+		}
+	}
+	pending_holds = pending;
+
+	if (expired)
+		updateDucking();
+}
+
+// ---------------------------------------------------------------------------
+
+void AltsoundProcessor::applyStops(const AltsoundStops& stops)
+{
+	ALT_DEBUG(0, "BEGIN AltsoundProcessor::applyStops()");
+	INDENT;
+
+	if (stops.music && cur_mus_stream) {
+		ALT_INFO(0, "Stopping MUSIC stream");
+		if (!stopMusicStream())
+			ALT_WARNING(0, "FAILED AltsoundProcessor::stopMusicStream()");
+	}
+
+	if (stops.jingle && cur_jin_stream) {
+		ALT_INFO(0, "Stopping JINGLE stream");
+		const bool paused_music = cur_jin_stream->ducking < 0.0f;
+		if (!stopJingleStream()) {
+			ALT_WARNING(0, "FAILED AltsoundProcessor::stopJingleStream()");
+		}
+		else if (paused_music && cur_mus_stream && MiniAudio_ChannelIsActive(cur_mus_stream->hstream) == MINIAUDIO_ACTIVE_PAUSED) {
+			// the jingle paused the music (DUCK < 0): resume it, as when the jingle ends
+			if (!MiniAudio_ChannelPlay(cur_mus_stream->hstream, false))
+				ALT_ERROR(0, "FAILED MiniAudio_ChannelPlay(%u): %s", cur_mus_stream->hstream, get_miniaudio_err());
+		}
+	}
+
+	if (stops.sfx || !stops.groups.empty()) {
+		for (size_t i = 0; i < channel_stream.size(); ++i) {
+			const AltsoundStreamInfo* stream = channel_stream[i];
+			if (!stream || stream->stream_type != SFX)
+				continue;
+
+			const bool in_group = stream->group > 0 &&
+				std::find(stops.groups.begin(), stops.groups.end(), stream->group) != stops.groups.end();
+			if (!stops.sfx && !in_group)
+				continue;
+
+			const unsigned int hstream = stream->hstream;
+			ALT_INFO(0, "Stopping SFX stream(%u) on ch(%02u), group %d", hstream, (unsigned int)i, stream->group);
+
+			// stopStream frees the stream, which also deletes its info in channel_stream[]
+			if (!stopStream(hstream)) {
+				ALT_WARNING(0, "FAILED AltsoundProcessorBase::stopStream(%u)", hstream);
+			}
+		}
+	}
+
+	OUTDENT;
+	ALT_DEBUG(0, "END AltsoundProcessor::applyStops()");
+}
+
+// ---------------------------------------------------------------------------
+
+float AltsoundProcessor::getMinDucking(const AltsoundStreamInfo* target, const bool music, const AltsoundStreamInfo*& by)
 {
 	ALT_DEBUG(0, "BEGIN: AltsoundProcessor::getMinDucking()");
 	INDENT;
 
 	float min_ducking = 1.0f;
 	int num_x_streams = 0;
+	by = nullptr;
 
 	for (size_t index = 0; index < channel_stream.size(); ++index) {
 		const auto stream = channel_stream[index];
@@ -764,6 +942,9 @@ float AltsoundProcessor::getMinDucking()
 			ALT_INFO(1, "Channel_stream[%u]: STREAM: %u  DUCKING: %0.02f", index, stream->hstream, stream->ducking);
 
 			num_x_streams++;
+
+			if (stream == target || stream->duck_expired || !(music ? stream->ducks_music : stream->ducks_jingle))
+				continue;
 
 			if (stream->ducking < 0) {
 				// Special case. Jingle ducking < 0 pauses music stream in
@@ -774,7 +955,10 @@ float AltsoundProcessor::getMinDucking()
 				continue;
 			}
 
-			min_ducking = std::min(min_ducking, stream->ducking);
+			if (stream->ducking < min_ducking) {
+				min_ducking = stream->ducking;
+				by = stream;
+			}
 		}
 	}
 	ALT_INFO(0, "Num active streams: %d", num_x_streams);
