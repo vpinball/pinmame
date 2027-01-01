@@ -526,6 +526,13 @@ PINMAMEAPI PINMAME_STATUS PinmameSetPath(const PINMAME_FILE_TYPE fileType, const
 PINMAMEAPI const char* PinmameGetPath(const PINMAME_FILE_TYPE fileType);
 PINMAMEAPI int PinmameGetCheat();
 PINMAMEAPI void PinmameSetCheat(const int cheat);
+// The sound boards that have a master volume of their own and apply it before their 16-bit output (DCS, Pinball 2000)
+// get their loudest one that does not clip instead of the game's, and PinMAME brings their sound back to the game's
+// volume in its float mix: the level and the game's volume setting are unchanged, the sound keeps the resolution of
+// the loudest volume (22 dB more with a DCS game at its factory volume). Only of use with PINMAME_AUDIO_FORMAT_FLOAT.
+// Off by default; to be set before the game starts.
+PINMAMEAPI int PinmameGetFactoryVolumeMax();
+PINMAMEAPI void PinmameSetFactoryVolumeMax(const int factoryVolumeMax);
 // MAME's -record/-playback, for the next PinmameRun(): <name>.inp in the "inp" folder holds the keys, <name>.sw the
 // switches set with PinmameSetSwitch(), <name>.nv the NVRAM the recording started from. The emulated real-time clock
 // starts at the time of the recording in both runs. A playback ignores PinmameSetSwitch(). NULL or "" turns it off

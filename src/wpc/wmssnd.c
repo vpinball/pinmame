@@ -1,4 +1,5 @@
 #include <assert.h>
+#include <math.h>
 #include "driver.h"
 #include "cpu/m6800/m6800.h"
 #include "cpu/m6809/m6809.h"
@@ -1367,6 +1368,22 @@ static struct {
 #endif
 } dcs_dac;
 
+/*-- pmoptions.factory_volume_max (see sndbrd.c) --
+  The board is given its loudest master volume in place of the game's, and its stream is brought back
+  to the game's volume in the mixer, whose mix is in float: the level is the one the game asked for,
+  and what the board's 16-bit output carries of the sound is what it carries at its loudest volume.
+  The board's master volume is exponential: one step of the volume byte is a factor of 0.981201
+  (-0.165 dB), as PinMAME's AltSound has it too. Measured with rom2altsound on ten sounds per game,
+  within 0.05 dB of it each time: sttng_l7 (WPC DCS), corv_21 (WPC-S) and mm_109c (WPC-95) at EF,
+  A7, 67 and 27 against FF; rfm_260 (Pinball 2000) at E0, C0, 80, 60 and 40 against A0, swep1_130
+  at C0 and 80. */
+#define DCS_VOLUME_STEP 0.981201
+void dcs_masterVolume(int game, int board) {
+  const float scale = (game < 0) ? 1.f : (float)pow(DCS_VOLUME_STEP, board - game);
+  mixer_set_scale(dcs_dac.stream, scale);
+  if (dcs_dac.stereo) mixer_set_scale(dcs_dac.stream + 1, scale);
+}
+
 static struct {
   struct sndbrdData brdData;
   UINT8  *cpuRegion;
@@ -1399,6 +1416,7 @@ static struct {
     /*-- host command queue; the DSP acks one at a time --*/
     UINT16  cmdQueue[P2K_CMD_QUEUE_SIZE];
     int     cmdIn, cmdOut;
+    int     volumeNext;   /* the last host word was 55AA: the next one is the master volume (pmoptions.factory_volume_max) */
     /*-- HLE of the DSP-side boot-block receive loop (host command 0x000e) --*/
     int     xferState;    /* 0 = idle, 1 = receiving payload, 2 = awaiting repeat */
     UINT16  xferCmd;      /* the command word that opened the transfer */
@@ -2505,6 +2523,17 @@ void dcs_p2k_data_w(UINT16 data) {
 #endif
   if (p2k_preprocess_write(data)) return; /* consumed by the boot-block HLE */
   if (dcslocals.p2k.xferState == 0 && !dcslocals.p2k.logSkip) p2k_logRequest(data);
+  /* pmoptions.factory_volume_max (see sndbrd.c): the master volume the game sends, 55AA vv~vv
+     (vv = level * 8, FF for 31), becomes A05F, level 20, the loudest at which the sounds do not
+     clip (FF clips most of them), and the stream is scaled back to the game's; 0 still mutes.
+     The sound commander's words are left alone, as on the other boards */
+  if (dcslocals.p2k.xferState == 0 && !dcslocals.p2k.logSkip) {
+    if (pmoptions.factory_volume_max && dcslocals.p2k.volumeNext && (data >> 8) == (~data & 0xff)) {
+      const int game = data >> 8;
+      if (game != 0) { data = 0xa05f; dcs_masterVolume(game, 0xa0); } else dcs_masterVolume(-1, -1);
+    }
+    dcslocals.p2k.volumeNext = (data == 0x55aa);
+  }
   dcslocals.p2k.state = 0;                /* command sent */
   p2k_enqueue(data);
   p2k_pumpQueue();
@@ -2591,6 +2620,7 @@ static WRITE_HANDLER(dcs_ctrl_w) {
 #endif /* DCSIDLESKIP */
     // Reset is triggered on write so just pulse the line
     cpunum_set_reset_line(dcslocals.brdData.cpuNo, PULSE_LINE);
+    dcs_masterVolume(-1, -1); // the board's volume is its own again, until the game sends one
     if (dcslocals.brdData.subType == DCS_SUBTYPE_P2K) {
       // a board reset also resets the SDRC ASIC, drops any queued commands and abandons a half-received boot block
       dcslocals.p2k.inputFull = dcslocals.p2k.outputFull = FALSE;

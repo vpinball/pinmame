@@ -103,6 +103,9 @@ int mixer_need_samples_this_frame(const int channel, const double freq);
 
 /* private functions for user interface only - don't call them from drivers! */
 void mixer_set_mixing_level(const int channel,const int level);
+/* A factor applied to the channel on top of its volume, 1 by default: for a level that the percent of
+   mixer_set_volume cannot give. The mix is in float, so nothing of the channel's samples is lost to it. */
+void mixer_set_scale(const int channel,const float scale);
 int mixer_get_mixing_level(const int channel);
 int mixer_get_default_mixing_level(const int channel);
 

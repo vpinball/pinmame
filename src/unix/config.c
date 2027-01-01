@@ -107,6 +107,7 @@ struct rc_option pinmame_opts[] = {
 	{ "dip", NULL, rc_use_function, NULL, NULL, 0, 0, config_handle_dip, "Set a DIP switch: \"<name>=<setting>\", repeatable" },
 	{ "rtc", NULL, rc_use_function, NULL, NULL, 0, 0, config_handle_rtc, "Fix the emulated real-time clock: \"YYYY-MM-DD HH:MM[:SS]\"" },
 	{ "bsmt2000_lle", NULL, rc_bool, &pmoptions.bsmt2000_lle, "0", 0, 0, NULL, "BSMT2000 sound: run the chip's own program (needs bsmt2000.bin, uses more CPU) instead of the high level emulation" },
+	{ "factory_volume_max", NULL, rc_bool, &pmoptions.factory_volume_max, "0", 0, 0, NULL, "Sound boards with a master volume of their own (DCS, Pinball 2000): give them their loudest one that does not clip instead of the game's, and bring their sound back to the game's volume in the float mix (same level, more of the board's 16 bits)" },
 #ifdef PROC_SUPPORT
 	{ "alpha_on_dmd",NULL, rc_bool,&pmoptions.alpha_on_dmd, "0",  0, 0, NULL, "Emulate alphanumeric display on DMD" },
 	{ "p-roc",NULL, rc_string,&pmoptions.p_roc, "None",  0, 0, NULL, "YAML Machine description file" },

@@ -70,6 +70,7 @@ struct mixer_channel_data
 	int right_volume;
 	int gain;
 	int pan;
+	float scale; /* a factor on top of the volume, see mixer_set_scale */
 
 	/* mixing levels */
 	unsigned mixing_level;
@@ -723,8 +724,8 @@ void mix_sample_8(struct mixer_channel_data * const channel, int samples_to_gene
 	/* compute the overall mixing volume */
 	if (mixer_sound_enabled)
 	{
-		mixing_volume[0] = (float)(((channel->left_volume  * channel->mixing_level) << channel->gain) / (double)(100*100));
-		mixing_volume[1] = (float)(((channel->right_volume * channel->mixing_level) << channel->gain) / (double)(100*100));
+		mixing_volume[0] = (float)(((channel->left_volume  * channel->mixing_level) << channel->gain) / (double)(100*100) * channel->scale);
+		mixing_volume[1] = (float)(((channel->right_volume * channel->mixing_level) << channel->gain) / (double)(100*100) * channel->scale);
 	} else {
 		mixing_volume[0] = 0.f;
 		mixing_volume[1] = 0.f;
@@ -771,8 +772,8 @@ void mix_sample_16(struct mixer_channel_data * const channel, int samples_to_gen
 	/* compute the overall mixing volume */
 	if (mixer_sound_enabled)
 	{
-		mixing_volume[0] = (float)(((channel->left_volume  * channel->mixing_level) << channel->gain) / (double)(100*100));
-		mixing_volume[1] = (float)(((channel->right_volume * channel->mixing_level) << channel->gain) / (double)(100*100));
+		mixing_volume[0] = (float)(((channel->left_volume  * channel->mixing_level) << channel->gain) / (double)(100*100) * channel->scale);
+		mixing_volume[1] = (float)(((channel->right_volume * channel->mixing_level) << channel->gain) / (double)(100*100) * channel->scale);
 	} else {
 		mixing_volume[0] = 0.f;
 		mixing_volume[1] = 0.f;
@@ -1119,6 +1120,7 @@ int mixer_allocate_channels_float(const int channels, const int * const default_
 		channel->gain 					= MIXER_GET_GAIN(default_mixing_levels[i]);
 		/* add by hiro-shi */
 		channel->left_volume			= 100;
+		channel->scale				= 1.f;
 		channel->right_volume 			= 100;
 
 		/* backwards compatibility with old 0-255 volume range */
@@ -1211,6 +1213,22 @@ void mixer_set_volume(const int ch, const int volume)
 	mixer_update_channel(channel, sound_scalebufferpos(samples_this_frame));
 	channel->left_volume  = volume;
 	channel->right_volume = volume;
+}
+
+
+/***************************************************************************
+	mixer_set_scale
+***************************************************************************/
+
+void mixer_set_scale(const int ch, const float scale)
+{
+	struct mixer_channel_data * const channel = &mixer_channel[ch];
+
+	if (channel->scale == scale)
+		return;
+
+	mixer_update_channel(channel, sound_scalebufferpos(samples_this_frame));
+	channel->scale = scale;
 }
 
 
@@ -1351,8 +1369,8 @@ void mixer_play_streamed_sample_16(const int ch, const INT16 *data, int len, con
 
 	/* compute the overall mixing volume */
 	if (mixer_sound_enabled) {
-		mixing_volume[0] = (float)(((channel->left_volume  * channel->mixing_level) << channel->gain) / (double)(100*100));
-		mixing_volume[1] = (float)(((channel->right_volume * channel->mixing_level) << channel->gain) / (double)(100*100));
+		mixing_volume[0] = (float)(((channel->left_volume  * channel->mixing_level) << channel->gain) / (double)(100*100) * channel->scale);
+		mixing_volume[1] = (float)(((channel->right_volume * channel->mixing_level) << channel->gain) / (double)(100*100) * channel->scale);
 	} else {
 		mixing_volume[0] = 0.f;
 		mixing_volume[1] = 0.f;
