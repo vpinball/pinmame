@@ -3,6 +3,7 @@
 #include "machine/6821pia.h"
 #include "cpu/m6809/m6809.h"
 #include "sound/ay8910.h"
+#include "snd_cmd.h"
 
 static struct {
   int    cb10, ca11;
@@ -176,6 +177,60 @@ struct AY8910interface ice_ay8910Int = {
 	{ ay8910_0_portb_w, ay8910_1_portb_w },
 };
 
+/* No sound board or command: the 6809 writes the two AY-8910s itself, and they are also the lamp and
+   solenoid ports. The program plays its sounds with a small sequencer of its own, and the game
+   starts one with "LDA #sound; JSR [play]" (the play routine's address is in the vector table at
+   $E004). The play routine checks the priority of the sound against the one playing on its channel,
+   and if it wins, stores the sound number, the script and the flags in the channel's structure.
+   The sound number is the sound command, logged at its store ("STA 7,X") in the play routine. The
+   routine and its channels are read from the program. */
+#define ICE_MAX_CHANNELS 4
+static struct { int storePc, num, addr[ICE_MAX_CHANNELS], lo; } icecmd;
+
+static WRITE_HANDLER(ice_chan_w) {
+  const int addr = icecmd.lo + offset;
+  int i;
+  memory_region(REGION_CPU1)[addr] = data;
+  if (activecpu_get_previouspc() == icecmd.storePc)
+    for (i = 0; i < icecmd.num; i++)
+      if (addr == icecmd.addr[i])
+        snd_cmd_log(0, data);
+}
+
+static void ice_findPlay(void) {
+  const UINT8 *rom = memory_region(REGION_CPU1);
+  int a = (rom[0xe004] << 8) | rom[0xe005], max, t1, t2, n, i, hi = 0;
+  memset(&icecmd, 0, sizeof(icecmd));
+  /* PSHS; CMPA #max; BHI; LDX #t1; LDB A,X; LDX #t2; LDX B,X; ... LDB #$80; STB ,X; LDY #scripts; STA 7,X */
+  if (a < 0xc000 || a > 0xff00 || rom[a] != 0x34 || rom[a+2] != 0x81 || rom[a+4] != 0x22 || rom[a+6] != 0x8e ||
+      rom[a+9] != 0xe6 || rom[a+10] != 0x86 || rom[a+11] != 0x8e || rom[a+14] != 0xae || rom[a+15] != 0x85 ||
+      rom[a+46] != 0xc6 || rom[a+47] != 0x80 || rom[a+48] != 0xe7 || rom[a+49] != 0x84 || rom[a+50] != 0x10 ||
+      rom[a+51] != 0x8e || rom[a+54] != 0xa7 || rom[a+55] != 0x07)
+    return;
+  max = rom[a+3];
+  t1 = (rom[a+7] << 8) | rom[a+8];
+  t2 = (rom[a+12] << 8) | rom[a+13];
+  icecmd.lo = 0x7ff;
+  for (n = 0; n <= max; n++) { // the channels the sounds use (byte 7 of the structure: the sound number)
+    const int b = rom[t1 + n];
+    const int chan = ((rom[t2 + b] << 8) | rom[t2 + b + 1]) + 7;
+    int known = 0;
+    for (i = 0; i < icecmd.num; i++)
+      known |= (icecmd.addr[i] == chan);
+    if (chan > 0x7ff || (!known && icecmd.num == ICE_MAX_CHANNELS)) {
+      icecmd.num = 0; // not what it looks like
+      return;
+    }
+    if (!known) {
+      icecmd.addr[icecmd.num++] = chan;
+      if (chan < icecmd.lo) icecmd.lo = chan;
+      if (chan > hi) hi = chan;
+    }
+  }
+  icecmd.storePc = a + 54;
+  install_mem_write_handler(0, icecmd.lo, hi, ice_chan_w);
+}
+
 static MACHINE_INIT(ICE) {
   int i;
   memset(&locals, 0, sizeof(locals));
@@ -183,6 +238,7 @@ static MACHINE_INIT(ICE) {
   pia_reset();
   pia_set_input_ca1(1, 1);
   AY8910_set_volume(0, 2, 0); // AY chip #0 channel C is used as a 30Hz clock generator, so it needs to be muted!
+  ice_findPlay();
 }
 static MACHINE_RESET(ICE) {
 }
