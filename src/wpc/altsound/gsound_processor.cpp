@@ -1006,9 +1006,13 @@ float GSoundProcessor::findLowestDuckVolume(AltsoundSampleType stream_type)
 		return 1.0f;
 	}
 
-	// Search for lowest volume in the map, defaulting to 1.0f if empty
-	const float min_vol = std::accumulate(map->begin(), map->end(), 1.0f,
-		[](float currentMin, const auto& pair) { return std::min(currentMin, pair.second); });
+	// Search for lowest volume in the map, defaulting to 1.0f if empty. With stack_ducking, the
+	// ducking volumes are multiplied instead (the ducks add up in dB)
+	const float min_vol = stackingDucks()
+		? std::accumulate(map->begin(), map->end(), 1.0f,
+			[](float product, const auto& pair) { return product * pair.second; })
+		: std::accumulate(map->begin(), map->end(), 1.0f,
+			[](float currentMin, const auto& pair) { return std::min(currentMin, pair.second); });
 
 	ALT_DEBUG(1, "Min ducking value for %s streams: %.02f", toString(stream_type), min_vol);
 
