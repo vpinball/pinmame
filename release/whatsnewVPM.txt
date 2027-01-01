@@ -24,6 +24,13 @@ Version 3.7 (XX XXth, 2026) - ""
   - Added Ogg Vorbis support
   - Optional intro + loop playback: with use_loop_points = 1 in the [system] section of a pack's altsound.ini (new key, 0 if missing), a looping sample with loop points
     (the first loop of a WAV 'smpl' chunk, or LOOPSTART/LOOPLENGTH tags in a FLAC or Ogg file) plays from its start once, then repeats only the loop, like on the real sound board
+  - Optional altsound.csv columns after FNAME, found by their header name (older versions ignore them), as in libaltsound 0.6.8:
+    GROUP (exclusive group of a CHANNEL -1 sample: a new sample of the group stops the one that plays), STOPS (what a command stops before its sample starts: music, jingle, sfx, all or groups),
+    LOOP_START/LOOP_END (loop points of the row, in frames of the file, they win over the file's own), DUCKS (what DUCK lowers: music, jingle or both),
+    DUCK_ATTACK/DUCK_RELEASE (ms to ramp the ducking down and back) and DUCK_HOLD (the ducking ends this many ms after the sample starts)
+  - A row with an empty FNAME (or '-') is a control row: it plays nothing and only stops what STOPS (or STOP = 1) names. Before, such a row made the whole pack fail to load
+  - Optional fade when a duck ends: duck_release_ms in the [system] section of altsound.ini (new key, 0 if missing) is the release ramp of the rows that leave DUCK_RELEASE empty,
+    and the ramp G-Sound packs come back with
 
 - Fix script dialog API/UI for non-standard DPI values
 
