@@ -24,7 +24,7 @@ Dorado City of Gold*, the row is the solid state one.
 
 **PinMAME only emulates machines that are considered end of life.** Work starts on a
 machine once it is no longer commercially current. In practice this means a machine
-released less than 5 years ago is unlikely to be emulated, so everything from **2021
+released less than 5 years ago is unlikely to be emulated, so everything from **2022
 onwards** is listed separately below as not expected rather than as missing.
 
 ## Summary
@@ -34,8 +34,8 @@ onwards** is listed separately below as not expected rather than as missing.
 | Fully working                    |      584 | 69.6% |
 | Partially working                |       31 |  3.7% |
 | Emulated but not working         |        0 |  0.0% |
-| Not emulated                     |      143 | 17.0% |
-| Not emulated — released recently |       81 |  9.7% |
+| Not emulated                     |      152 | 18.1% |
+| Not emulated — released recently |       72 |  8.6% |
 | **Total**                        |  **839** |       |
 
 ### By decade
@@ -688,7 +688,7 @@ does not boot or does not play.
 
 _None._
 
-## Not emulated (143)
+## Not emulated (152)
 
 No driver. These machines are old enough to be in scope, so they are the candidates for
 future work.
@@ -838,22 +838,22 @@ future work.
 | ROCs                                        | 2020 | Multimorphic              | LCD          |
 | Shoot 'n Scoot                              | 2020 | Multimorphic              | LCD          |
 | Teenage Mutant Ninja Turtles                | 2020 | Stern                     | LCD          |
+| Godzilla                                    | 2021 | Stern                     | LCD          |
+| Halloween                                   | 2021 | Spooky Pinball            | LCD          |
+| Heads Up!                                   | 2021 | Multimorphic              | LCD          |
+| Jurassic Park (Home Edition)                | 2021 | Stern                     | LCD          |
+| Quest for Glory                             | 2021 | For Amusement Only Games  | LCD          |
+| Silver Falls                                | 2021 | For Amusement Only Games  | LCD          |
+| Sorcerer's Apprentice                       | 2021 | Multimorphic              | LCD          |
+| The Mandalorian                             | 2021 | Stern                     | LCD          |
+| Ultraman: Kaiju Rumble (SE)                 | 2021 | Spooky Pinball            | LCD          |
 
-## Not emulated — released recently (81)
+## Not emulated — released recently (72)
 
 No driver, and not expected to get one soon: see the note on end-of-life machines above.
 
 | Machine                                           | Year | Manufacturer             | Display      |
 | ------------------------------------------------- | ---: | ------------------------ | ------------ |
-| Godzilla                                          | 2021 | Stern                    | LCD          |
-| Halloween                                         | 2021 | Spooky Pinball           | LCD          |
-| Heads Up!                                         | 2021 | Multimorphic             | LCD          |
-| Jurassic Park (Home Edition)                      | 2021 | Stern                    | LCD          |
-| Quest for Glory                                   | 2021 | For Amusement Only Games | LCD          |
-| Silver Falls                                      | 2021 | For Amusement Only Games | LCD          |
-| Sorcerer's Apprentice                             | 2021 | Multimorphic             | LCD          |
-| The Mandalorian                                   | 2021 | Stern                    | LCD          |
-| Ultraman: Kaiju Rumble (SE)                       | 2021 | Spooky Pinball           | LCD          |
 | Drained                                           | 2022 | For Amusement Only Games | LCD          |
 | Escape From The Megaverse                         | 2022 | Megaverse Project        | LCD          |
 | Flipper Foxtrot Rhythm Explosion                  | 2022 | For Amusement Only Games | LCD          |
@@ -1156,8 +1156,8 @@ scripts/gen_supported_machines.py
 
 The script reads a cached copy of OPDB and re-downloads only with `--refresh`; `--check`
 fails if this file is out of date. Machine data comes from the OPDB snapshot of
-**2026-12-30**; driver data from `src/wpc` at the commit this file was generated from, on
-**2026-12-30**.
+**2027-01-02**; driver data from `src/wpc` at the commit this file was generated from, on
+**2027-01-02**.
 
 A machine is one OPDB *group*, so a title and its remakes are one row, dated and credited
 to the original. Its status is that of the *worst* of its ROM sets, so "fully working"
