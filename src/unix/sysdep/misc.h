@@ -30,7 +30,7 @@
 #endif
 
 /* clock stuff */
-typedef long uclock_t;
+typedef long long uclock_t; /* microseconds: a 32-bit long (32-bit Linux, Windows) would wrap after 36 minutes */
 uclock_t uclock(void);
 #define UCLOCKS_PER_SEC 1000000
 

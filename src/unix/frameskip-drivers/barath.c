@@ -31,7 +31,7 @@ int barath_skip_next_frame(void)
   static float lag_rate = -30;
 
   int skip_this_frame = barath_skip_this_frame();
-  int scratch_time = uclock();
+  uclock_t scratch_time = uclock();
 #ifdef barath_debug
   static float slow_speed = 1;
   int uclocks_per_frame = slow_speed * UCLOCKS_PER_SEC / video_fps;

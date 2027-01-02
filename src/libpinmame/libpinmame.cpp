@@ -293,6 +293,7 @@ static struct MsgLocals
    unsigned int onAudioCmdId;
    unsigned int onAudioLegacyCmdId;
    unsigned int onAudioUpdateId;
+   unsigned int getAudioStreamId;
    unsigned int nAudioChannels;
    std::unique_ptr<AudioUpdateMsg> audioUpdate;
    std::unique_ptr<PinballPlugin::Controller::CtrlItemProvider<AudioSrcId>> audioProvider;
@@ -761,6 +762,60 @@ extern "C" int osd_start_audio_stream(const int stereo)
 }
 
 /******************************************************
+ * The audio's delay on VPX's queue
+ ******************************************************/
+
+// VPX plays the audio from a queue in real time: it underruns with silence, and is only dropped once it holds a second.
+// After a stall (the emulation or VPX's main thread held up), the audio of the missed time arrives at once and would keep
+// everything after it that much late. So each frame first asks VPX what the queue holds (GetAudioStream): when a pass of
+// VPX's main thread starts with more than twice the lead there, frames are not queued until it has played down to the
+// lead. Only what is left from earlier passes counts, as a pass itself queues a whole frame of VPX's (long at a low frame
+// rate). A host that does not answer gets every frame, as before
+static constexpr double AUDIO_LEAD_S = 0.075;                       // what the queue holds to last between two frames of VPX's
+static constexpr std::chrono::microseconds AUDIO_PASS_GAP { 1000 }; // frames queued closer together: the same pass
+static struct
+{
+   std::chrono::steady_clock::time_point last; // when the last frame came
+   bool draining = false;                      // playing a late queue down to the lead
+   unsigned lates = 0;                         // late queues
+   double skippedS = 0.0;                      // audio not queued for them
+} audioDelay;
+
+// On VPX's main thread: true when the message's frame is to be queued
+static bool AudioInTime(const AudioUpdateMsg& msg)
+{
+   if (msgLocals.getAudioStreamId == 0)
+      return true;
+   GetAudioStreamMsg stream {};
+   stream.sourceId = msg.sourceId;
+   stream.streamId = msg.streamId;
+   msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.getAudioStreamId, &stream);
+   if (stream.sampleRate == 0)
+      return true; // A host that does not answer, or the stream's first frame (which opens it)
+   const auto now = std::chrono::steady_clock::now();
+   const bool passStart = now - audioDelay.last >= AUDIO_PASS_GAP;
+   audioDelay.last = now;
+   const double queuedS = static_cast<double>(stream.queuedFrames) / stream.sampleRate;
+   if (passStart && !audioDelay.draining && queuedS > 2.0 * AUDIO_LEAD_S)
+   {
+      audioDelay.draining = true;
+      audioDelay.lates++;
+   }
+   if (audioDelay.draining)
+   {
+      if (queuedS > AUDIO_LEAD_S)
+      {
+         const unsigned int frameBytes = (msg.channelFormat == CTLPI_AUDIO_FORMAT_CHANNEL_MONO ? 1 : 2)
+            * (msg.sampleFormat == CTLPI_AUDIO_FORMAT_SAMPLE_FLOAT ? (unsigned int)sizeof(float) : (unsigned int)sizeof(INT16));
+         audioDelay.skippedS += static_cast<double>(msg.bufferSize / frameBytes) / stream.sampleRate;
+         return false;
+      }
+      audioDelay.draining = false;
+   }
+   return true;
+}
+
+/******************************************************
  * osd_update_audio_stream
  ******************************************************/
 
@@ -790,7 +845,8 @@ extern "C" int osd_update_audio_stream(INT16* p_buffer)
 
       msgLocals.msgApi->RunOnMainThread(msgLocals.endpointId, 0, [](void* userData) {
          AudioUpdateMsg* msg = static_cast<AudioUpdateMsg*>(userData);
-         msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.onAudioUpdateId, msg);
+         if (AudioInTime(*msg))
+            msgLocals.msgApi->BroadcastMsg(msgLocals.endpointId, msgLocals.onAudioUpdateId, msg);
          delete[] msg->buffer;
          delete msg;
          }, audioUpdate);
@@ -3328,6 +3384,8 @@ static void SetupMsgApiAudioStreaming()
    msgLocals.onAudioCmdId = msgLocals.msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_EVT_ON_AUDIO_CMD);
    msgLocals.onAudioLegacyCmdId = msgLocals.msgApi->GetMsgID(PMPI_NAMESPACE, PMPI_EVT_ON_AUDIO_LEGACY_CMD);
    msgLocals.onAudioUpdateId = msgLocals.msgApi->GetMsgID(CTLPI_NAMESPACE, CTLPI_AUDIO_ON_UPDATE_MSG);
+   msgLocals.getAudioStreamId = msgLocals.msgApi->GetMsgID(CTLPI_NAMESPACE, CTLPI_AUDIO_GET_STREAM_MSG);
+   audioDelay = {};
 
    msgLocals.audioProvider = std::make_unique<PinballPlugin::Controller::CtrlItemProvider<AudioSrcId>>(msgLocals.msgApi, msgLocals.endpointId, CTLPI_AUDIO_GET_SRC_MSG, CTLPI_AUDIO_ON_SRC_CHG_MSG);
    msgLocals.audioProvider->SetItem({ .id = { msgLocals.endpointId, 0 }, .overrideId = { 0, 0 }, .name = "PinMAME", .desc = "PinMAME audio stream", .target = CTLPI_AUDIO_TARGET_BACKGLASS });
@@ -3382,6 +3440,8 @@ static void ReleaseMsgApi()
 
    msgLocals.controllerProvider = nullptr;
 
+   if (audioDelay.lates)
+      libpinmame_log_info("audio: %u late queues (after stalls) played down, %.2f s of audio skipped", audioDelay.lates, audioDelay.skippedS);
    AudioUpdateMsg audioStreamStop {};
    audioStreamStop.sourceId = { msgLocals.endpointId, 0 };
    audioStreamStop.streamId = { msgLocals.endpointId, 0 };
@@ -3390,6 +3450,8 @@ static void ReleaseMsgApi()
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioCmdId);
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioLegacyCmdId);
    msgLocals.msgApi->ReleaseMsgID(msgLocals.onAudioUpdateId);
+   msgLocals.msgApi->ReleaseMsgID(msgLocals.getAudioStreamId);
+   msgLocals.getAudioStreamId = 0;
 
    msgLocals.displayProvider = nullptr;
    memset(msgLocals.displays, 0, sizeof(msgLocals.displays));
