@@ -122,18 +122,10 @@ static void add_dot(const uint8_t * const f, int h, int x, int y, int * const c)
 	c[2] += d[2];
 }
 
-/* Scale2x: sub-pixel (sx, sy) of dot (x, y), neighbours clamped at the edges.
-   TODO: find out what the module's HIGH REZ really does (photos, videos or its firmware); Scale2x is a stand-in */
-static uint8_t scale2x(const uint8_t * const f, int h, int x, int y, int sx, int sy)
-{
-	uint8_t p = f[y * DISPLAY_W + x];
-	uint8_t up = y > 0 ? f[(y - 1) * DISPLAY_W + x] : p, down = y < h - 1 ? f[(y + 1) * DISPLAY_W + x] : p;
-	uint8_t left = x > 0 ? f[y * DISPLAY_W + x - 1] : p, right = x < DISPLAY_W - 1 ? f[y * DISPLAY_W + x + 1] : p;
-	uint8_t v = sy ? down : up, hz = sx ? right : left, v2 = sy ? up : down, hz2 = sx ? left : right;
-	return v == hz && hz != v2 && v != hz2 ? v : p;
-}
-
-/* frame (128 x h RGB332, h = 32 or 64) -> rgb (256 x 2h, 3 bytes per pixel) in the look */
+/* frame (128 x h RGB332, h = 32 or 64) -> rgb (256 x 2h, 3 bytes per pixel) in the look.
+   HIGH REZ: in photos of a Rob Zombie (boot text, service menu) each dot of the frame is four small dots of one
+   colour with dark gaps between them, diagonal strokes included: twice the dots, not smoothed. The gaps do not fit
+   into 2 x 2 pixels, so here it is the same as the square dots */
 void pinheck_display_render(const display_look * const look, const uint8_t * const frame, int h, uint8_t * const rgb)
 {
 	int y, dy = look->position - DISPLAY_ALIGNED;
@@ -148,9 +140,7 @@ void pinheck_display_render(const display_look * const look, const uint8_t * con
 			const int dotX = x >> 1, sx = x & 1;
 			int c[3];
 			int k;
-			if (look->shape == DISPLAY_HIGHREZ)
-				rgb332(scale2x(frame, h, dotX, dotY, sx, sy), c);
-			else if (look->shape == DISPLAY_SQUARE || !(sx | sy))
+			if (look->shape != DISPLAY_ROUND || !(sx | sy))
 				rgb332(frame[dotY * DISPLAY_W + dotX], c);
 			else {
 				/* a gap between round dots: the mean of the dots around it, times bar / 124 */
