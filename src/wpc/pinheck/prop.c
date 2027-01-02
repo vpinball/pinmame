@@ -97,6 +97,16 @@ static uint64_t pins_next(void *ctx, uint64_t t)
 	return P8X32A_NEVER;
 }
 
+/* P24's level from t on; kept with its time while a run of the worker needs it */
+static void p24_set(pinheck_prop * const p, uint64_t t, int level)
+{
+	if (level == p->p24_level) return;
+	p->p24_level = (uint8_t)level;
+	if (!p->p24_rec || p->p24_n == PROP_P24_MAX) return;
+	p->p24_t[p->p24_n] = t;
+	p->p24_v[p->p24_n++] = (uint8_t)level;
+}
+
 /* each device only acts on changes of its own pins */
 static void pins_out(void *ctx, uint64_t t, uint32_t out, uint32_t dir)
 {
@@ -111,6 +121,7 @@ static void pins_out(void *ctx, uint64_t t, uint32_t out, uint32_t dir)
 	p->po_out = out;
 	p->po_dir = dir;
 	p->po_ok = 1;
+	if (ch & PIN_P24) p24_set(p, t, (dir & PIN_P24) ? (out & PIN_P24) != 0 : 0);
 	if (ch & PIN_P25) {
 		int tx = (dir & PIN_P25) ? (out & PIN_P25) != 0 : 1;
 		if (p->tx && tx != p->tx_level) {
@@ -200,6 +211,7 @@ static void restart(pinheck_prop *p, uint64_t t)
 	p->ee_bits = PIN_SCL | PIN_SDA;
 	p->sd_do = 1;
 	p->po_ok = 0;
+	p24_set(p, t, 0); /* no cog drives it after a reset */
 	p->reset_pending = 0;
 	retime(p);
 }
@@ -595,18 +607,58 @@ static void head_moved(prop_worker * const w, unsigned h)
 	if (get_sc(&w->waiting) && (int)(h - w->want) >= 0) os_head_moved(&w->os);
 }
 
-static void run_cmd(pinheck_prop * const p, const prop_cmd * const c)
+/* Runs the chip once for the commands queued from h up to t, as far as PROP_RUN allows, and returns the first one
+   not taken. None of them needs the chip to stop: a pin change joins the edge queue with its own time, a catch-up
+   only names a time to reach, and a sample asks for P24 at a time, answered from the changes kept during the run.
+   PROP_RUN bounds what a poster waiting for head can be kept, and the changes of P24: at most one a Propeller clock,
+   which is 1.3 times the PIC32's at most. */
+#define PROP_RUN 4000 /* PIC32 cycles */
+#define PROP_RUN_SAMPS 512
+
+static unsigned run_cmds(pinheck_prop * const p, const prop_worker * const w, unsigned h, unsigned t)
 {
-	p->stamp = c->stamp;
-	if (c->kind == CMD_CATCH_UP) do_catch_up(p, c->pic);
-	else if (c->kind == CMD_SAMPLE) {
-		/* prop_p24's catch-up and read, on this thread */
-		uint32_t dir, out;
-		do_catch_up(p, c->pic);
-		out = p8x32a_pins(&p->chip, p->chip.now, &dir);
-		p->samp_val[c->pins % PROP_SAMPS] = (uint8_t)((dir & PIN_P24) ? (out & PIN_P24) != 0 : 0);
-		put_rel(&p->samp_done, c->pins);
-	} else do_pic_pins(p, c->pic, c->pins);
+	struct { uint64_t pic, at; uint32_t token; } samp[PROP_RUN_SAMPS];
+	const unsigned h0 = h;
+	uint64_t first = 0, last = 0, now = 0;
+	unsigned n = 0, k, j = 0;
+	int timed = 0, level;
+	for (; h != t; h++) {
+		const prop_cmd * const c = &w->q[h % PROP_Q];
+		if (c->kind == CMD_QUIT) break;
+		if (c->kind == CMD_PINS) {
+			if (p->count == PROP_EDGES && h != h0) break; /* do_pic_pins would run the chip to make room */
+			p->stamp = c->stamp;
+			do_pic_pins(p, c->pic, c->pins);
+			continue;
+		}
+		if (timed && c->pic > first + PROP_RUN) break;
+		if (c->kind == CMD_SAMPLE) {
+			if (n == PROP_RUN_SAMPS) break;
+			samp[n].pic = c->pic;
+			samp[n++].token = c->pins;
+		}
+		if (!timed) first = last = c->pic;
+		else if (c->pic > last) last = c->pic;
+		timed = 1;
+		p->stamp = c->stamp;
+	}
+	if (!timed) return h;
+	do_catch_up(p, first);
+	level = p->p24_level;
+	for (k = 0; k < n; k++) samp[k].at = to_prop(p, samp[k].pic);
+	p->p24_n = 0;
+	p->p24_rec = 1;
+	do_catch_up(p, last);
+	p->p24_rec = 0;
+	for (k = 0; k < n; k++) {
+		/* again, as the run may have changed the clock; a reset in it drops the segments before */
+		if (samp[k].pic >= p->seg[0].pic0) samp[k].at = to_prop(p, samp[k].pic);
+		if (samp[k].at > now + 1) now = samp[k].at - 1; /* where do_catch_up to the sample alone leaves the chip */
+		while (j < p->p24_n && p->p24_t[j] <= now) level = p->p24_v[j++];
+		p->samp_val[samp[k].token % PROP_SAMPS] = (uint8_t)level;
+		put_rel(&p->samp_done, samp[k].token);
+	}
+	return h;
 }
 
 static void worker_loop(void *arg)
@@ -623,8 +675,8 @@ static void worker_loop(void *arg)
 		}
 		k = 0;
 		if (w->q[h % PROP_Q].kind == CMD_QUIT) { put_rel(&w->head, h + 1); break; }
-		run_cmd(p, &w->q[h % PROP_Q]);
-		head_moved(w, ++h);
+		h = run_cmds(p, w, h, t);
+		head_moved(w, h);
 	}
 }
 
