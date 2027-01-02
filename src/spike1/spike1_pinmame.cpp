@@ -12,16 +12,84 @@
 #include "spike1_linux.h"
 #include "spike1_memory.h"
 
+#include <algorithm>
+#include <atomic>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <memory>
 #include <string>
+#include <system_error>
+#include <thread>
+#include <utility>
 #include <vector>
+
+#if defined(_WIN32)
+#ifndef WIN32_LEAN_AND_MEAN
+#define WIN32_LEAN_AND_MEAN
+#endif
+#ifndef NOMINMAX
+#define NOMINMAX
+#endif
+#include <windows.h>
+#else
+#include <sys/mman.h>
+#include <unistd.h>
+#endif
 
 extern machine_config *p2k_active_config;
 
 namespace {
+
+// Reads the title's files into the host's file cache while the game starts. They are mapped from disk, so a page the
+// game first needs in play stops the emulation until the disk answers: 0.4 s for a hard disk that has parked its heads,
+// seconds for one that has spun down. No button is seen meanwhile, so a flipper released then stays up. Best effort:
+// the pages go to the cache, not to the working set, and a host short of memory drops them again
+class read_ahead
+{
+public:
+	~read_ahead() { m_stop = true; if (m_thread.joinable()) m_thread.join(); }
+
+	void start(const spike1_file *files, unsigned count)
+	{
+		std::vector<std::pair<const unsigned char *, size_t>> spans;
+		for (unsigned i = 0; i < count; i++)
+			if (files[i].data && files[i].size) spans.emplace_back(files[i].data, files[i].size);
+		try { m_thread = std::thread([this, spans = std::move(spans)] { run(spans); }); }
+		catch (const std::system_error &) {} // no thread to be had: the pages come in as the game reads them
+	}
+
+private:
+	static constexpr size_t STEP = 256 * 1024; // short enough that the game's own reads get their turn at the disk
+
+	void run(const std::vector<std::pair<const unsigned char *, size_t>> &spans) const
+	{
+#if defined(_WIN32)
+		struct range { void *address; SIZE_T size; }; // WIN32_MEMORY_RANGE_ENTRY; PrefetchVirtualMemory is Windows 8's
+		typedef BOOL (WINAPI *prefetch_t)(HANDLE, ULONG_PTR, range *, ULONG);
+		const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
+		const prefetch_t prefetch = kernel ? reinterpret_cast<prefetch_t>(reinterpret_cast<void *>(GetProcAddress(kernel, "PrefetchVirtualMemory"))) : nullptr;
+		if (!prefetch) return;
+#else
+		const uintptr_t page = uintptr_t(sysconf(_SC_PAGESIZE));
+#endif
+		for (const auto &[data, size] : spans)
+			for (size_t at = 0; at < size && !m_stop; at += STEP) {
+				const unsigned char *const from = data + at;
+				const size_t length = std::min(STEP, size - at);
+#if defined(_WIN32)
+				range r{ const_cast<unsigned char *>(from), length };
+				if (!prefetch(GetCurrentProcess(), 1, &r, 0)) break;
+#else
+				const uintptr_t start = uintptr_t(from) & ~(page - 1); // a zip entry starts anywhere
+				if (madvise(reinterpret_cast<void *>(start), size_t(uintptr_t(from) - start) + length, MADV_WILLNEED) != 0) break;
+#endif
+			}
+	}
+
+	std::thread m_thread;
+	std::atomic<bool> m_stop{ false };
+};
 
 // The shim's device world for one machine: its config, the CPU's address space over the guest memory, and Linux on top
 struct machine
@@ -32,6 +100,7 @@ struct machine
 	std::unique_ptr<address_space> space;
 	spike1_cpu_device *cpu = nullptr;
 	std::unique_ptr<spike1_linux> os;
+	read_ahead files; // last, so that it ends first
 };
 
 std::unique_ptr<machine> g_machine;
@@ -112,6 +181,7 @@ int spike1_pinmame_start(const char *game, const char *program, const spike1_fil
 		g_machine.reset();
 		return 0;
 	}
+	g_machine->files.start(files, count);
 	return 1;
 }
 
